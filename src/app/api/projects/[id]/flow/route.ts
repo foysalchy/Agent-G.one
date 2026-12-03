@@ -5,6 +5,7 @@ import { retime } from "@/lib/autopilot";
 import { getSecrets, saveSecrets } from "@/lib/secrets";
 import { HUNT_JOB, MAIL_JOB, waitingLeads } from "@/lib/flow";
 import { nextStep } from "@/lib/nonstop";
+import { inboxCheck } from "@/lib/outreach";
 
 async function view(projectId: string) {
   const [s, project, jobs, waiting, queued] = await Promise.all([
@@ -22,6 +23,7 @@ async function view(projectId: string) {
     replies: jobs.some((j) => /inbox|answer replies/i.test(j.name)),
     email: !!s.email?.smtp?.pass,
     inbox: !!s.email?.imap,
+    inboxCheck: inboxCheck(projectId),
     officeOnly: !!s.officeOnly,
     nonStop: !!s.nonStop,
     now: s.nonStop ? (await nextStep(projectId)).why : "",

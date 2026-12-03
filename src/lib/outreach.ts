@@ -28,12 +28,41 @@ const MAX_TOUCHES = 3;
 const MAX_REPLIES_A_DAY = 5; // to one lead: stops two auto-responders talking to each other
 const FREE_MAIL = /@(gmail|outlook|hotmail|yahoo|live|icloud|proton(mail)?)\./i;
 
+// "Best regards," alone, or with the name on the same line
+const CLOSING = /^((best|kind|warm) regards|regards|sincerely|best)(\s*,\s*[^.?!]{0,60})?[,.!]?$|^(best wishes|yours (sincerely|truly|faithfully)|sincerely yours|many thanks|thanks( again| so much| a lot)?|thank you|cheers|respectfully|talk soon)\s*[,.!]?$/i;
+const shortLines = (lines: string[]) => lines.every((l) => l.trim().length <= 90 && !/\?$|^p\.?s\b/i.test(l.trim()));
+
+/** Cuts a closing the writer added (regards, name, title, contacts): the company signature follows anyway. */
+export function stripSignOff(body: string, signature: string, persona?: string) {
+  let lines = body.replace(/\r/g, "").trim().split("\n");
+  for (let i = lines.length - 1; i >= Math.max(1, lines.length - 12); i--) {
+    if (CLOSING.test(lines[i].trim()) && shortLines(lines.slice(i + 1))) {
+      lines = lines.slice(0, i);
+      break;
+    }
+  }
+  const own = new Set(signature.split("\n").map((l) => l.trim().toLowerCase()).filter(Boolean));
+  const drop = () => {
+    while (lines.length > 1 && (!lines.at(-1)!.trim() || /^[-–—_]{1,3}$/.test(lines.at(-1)!.trim()) || own.has(lines.at(-1)!.trim().toLowerCase()))) lines.pop();
+  };
+  drop();
+  // a name block without a closing word
+  const name = persona?.trim().toLowerCase();
+  if (name) {
+    const start = lines.findLastIndex((l) => !l.trim()) + 1;
+    const first = (lines[start] ?? "").trim().replace(/^[-–—]\s*/, "").toLowerCase();
+    if (start > 0 && (first === name || first.startsWith(name + ",") || first.startsWith(name + " |")) && shortLines(lines.slice(start))) lines = lines.slice(0, start);
+    drop();
+  }
+  return lines.join("\n").trim();
+}
+
 /**
  * Sends one outreach email. Enforces: the lead exists and is owned by ONE agent, address verified,
  * touch limits and spacing, sending hours if asked for and daily cap (cold mail only: an answer to a client never waits),
  * pre-send quality check, identity footer + opt-out line.
  */
-export async function sendOutreach(projectId: string, agentName: string, to: string, subject: string, body: string, leadId?: string) {
+export async function sendOutreach(projectId: string, agentName: string, to: string, subject: string, body: string, leadId?: string, persona?: string) {
   const secrets = await getSecrets(projectId);
   const cfg = secrets.email;
   if (!cfg) throw new Error("Email is not configured for this project");
@@ -66,6 +95,8 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
     throw new Error(`Already ${MAX_REPLIES_A_DAY} emails to this lead in 24h. Leave the rest for the Chairman.`);
   }
 
+  // the only signature on a mail is the one the Chairman wrote
+  body = stripSignOff(body, cfg.signature, persona);
   const senderDomain = cfg.fromEmail.split("@")[1]?.toLowerCase() ?? "";
   const problems = preSendCheck(subject, body, senderDomain);
   if (problems.length) throw new Error(`Pre-send check failed - fix and retry: ${problems.join("; ")}`);
@@ -112,66 +143,115 @@ async function keepSentCopy(cfg: NonNullable<Secrets["email"]>, message: SendMai
   }
 }
 
-/** Looks at the unread mail without opening or marking any of it. null = could not tell. */
-async function peekInbox<T>(projectId: string, look: (client: ImapFlow, unread: number[]) => Promise<T>) {
-  const cfg = (await getSecrets(projectId)).email;
-  if (!cfg?.imap) return null;
-  const client = new ImapFlow({ host: cfg.imap.host, port: cfg.imap.port, secure: cfg.imap.port === 993, auth: { user: cfg.imap.user, pass: cfg.imap.pass }, logger: false, connectionTimeout: 15_000, socketTimeout: 30_000 });
+const LOOK_BACK_MS = 3 * 86_400_000;
+const shared = globalThis as unknown as { inboxChecks?: Map<string, { at: Date; error: string }> };
+const checks = (shared.inboxChecks ??= new Map());
+
+/** When the inbox was last looked at, and what went wrong if it could not be read. */
+export const inboxCheck = (projectId: string) => checks.get(projectId) ?? null;
+
+function mailbox(imap: NonNullable<NonNullable<Secrets["email"]>["imap"]>) {
+  const client = new ImapFlow({ host: imap.host, port: imap.port, secure: imap.port === 993, auth: { user: imap.user, pass: imap.pass }, logger: false, connectionTimeout: 15_000, socketTimeout: 30_000 });
   client.on("error", () => {});
-  try {
-    await client.connect();
-    const lock = await client.getMailboxLock("INBOX");
+  return client;
+}
+
+type Waiting = { folder: string; uid: number; id: string; client: boolean; at: number };
+
+/**
+ * Mail not handled yet, without opening or marking any of it: everything unread, plus mail of the last days
+ * from a business we have written to, even if somebody has read it already (unless it was answered by hand).
+ */
+async function waitingMail(client: ImapFlow, projectId: string, own: string) {
+  const leads = await db.lead.findMany({ where: { projectId, status: { not: "DO_NOT_CONTACT" }, emails: { some: { direction: "OUT" } } }, select: { email: true, emails: { where: { direction: "OUT" }, orderBy: { createdAt: "asc" }, take: 1, select: { createdAt: true } } } });
+  // when we first wrote to an address or a company domain
+  const addresses = new Map<string, number>();
+  const domains = new Map<string, number>();
+  for (const l of leads) {
+    const email = l.email.toLowerCase();
+    const first = l.emails[0]?.createdAt.getTime();
+    if (!email || !first) continue;
+    addresses.set(email, Math.min(first, addresses.get(email) ?? first));
+    const domain = email.slice(email.indexOf("@"));
+    if (!FREE_MAIL.test(email)) domains.set(domain, Math.min(first, domains.get(domain) ?? first));
+  }
+  const logged = await db.emailLog.findMany({ where: { projectId, direction: "IN", createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, select: { messageId: true, address: true, subject: true, createdAt: true } });
+  const ids = new Set(logged.map((m) => m.messageId).filter(Boolean));
+
+  const junk = (await client.list()).find((b) => b.specialUse === "\\Junk" || /(^|[./])(spam|junk)$/i.test(b.path));
+  const found: Waiting[] = [];
+  for (const folder of ["INBOX", ...(junk ? [junk.path] : [])]) {
+    const inbox = folder === "INBOX";
+    const lock = await client.getMailboxLock(folder);
     try {
-      return await look(client, (await client.search({ seen: false }, { uid: true })) || []);
+      const unread = inbox ? ((await client.search({ seen: false }, { uid: true })) || []).slice(-30) : [];
+      const recent = addresses.size ? ((await client.search({ since: new Date(Date.now() - LOOK_BACK_MS) }, { uid: true })) || []).slice(-300) : [];
+      const uids = [...new Set([...unread, ...recent])];
+      if (!uids.length) continue;
+      for (const m of await client.fetchAll(uids.join(","), { envelope: true, flags: true, internalDate: true }, { uid: true })) {
+        const from = (m.envelope?.from?.[0]?.address ?? "").toLowerCase();
+        const at = new Date(m.internalDate ?? m.envelope?.date ?? Date.now()).getTime();
+        // in the spam folder only the very address we wrote to counts
+        const wrote = addresses.get(from) ?? (inbox ? domains.get(from.slice(from.indexOf("@"))) : undefined);
+        const isClient = from !== own && wrote !== undefined && at >= wrote - 60_000 && at >= Date.now() - LOOK_BACK_MS - 86_400_000 && !m.flags?.has("\\Answered");
+        if (!isClient && !unread.includes(m.uid)) continue;
+        const id = m.envelope?.messageId || `${folder}:${m.uid}:${at}`;
+        // rows from before message ids were kept are matched by sender and subject
+        if (ids.has(id) || logged.some((l) => !l.messageId && l.address === from && l.subject === (m.envelope?.subject ?? "") && l.createdAt.getTime() >= at - 60_000)) continue;
+        found.push({ folder, uid: m.uid, id, client: isClient, at });
+      }
     } finally {
       lock.release();
     }
-  } catch {
+  }
+  return found.sort((a, b) => b.at - a.at);
+}
+
+/** Looks for waiting mail. null = could not tell. */
+async function peekInbox(projectId: string) {
+  const cfg = (await getSecrets(projectId)).email;
+  if (!cfg?.imap) return null;
+  const client = mailbox(cfg.imap);
+  try {
+    await client.connect();
+    const found = await waitingMail(client, projectId, cfg.fromEmail.toLowerCase());
+    checks.set(projectId, { at: new Date(), error: "" });
+    return found;
+  } catch (e) {
+    const error = (e instanceof Error ? ((e as Error & { responseText?: string }).responseText ?? e.message) : String(e)).slice(0, 200);
+    console.error("inbox check failed:", error);
+    checks.set(projectId, { at: new Date(), error });
     return null;
   } finally {
     await client.logout().catch(() => {});
   }
 }
 
-export const hasNewMail = (projectId: string) => peekInbox(projectId, async (_client, unread) => unread.length > 0);
+export const hasNewMail = async (projectId: string) => {
+  const found = await peekInbox(projectId);
+  return found && found.length > 0;
+};
 
-/** The newest unread mail from a business we have written to (same address or same company domain). 0 = none. */
+/** Id of the newest unhandled mail from a business we have written to. "" = none. */
 export async function newClientMail(projectId: string) {
-  const leads = await db.lead.findMany({ where: { projectId, status: { not: "DO_NOT_CONTACT" }, emails: { some: { direction: "OUT" } } }, select: { email: true } });
-  const known = new Set(leads.map((l) => l.email.toLowerCase()).filter(Boolean));
-  if (!known.size) return 0;
-  const domains = new Set([...known].filter((e) => !FREE_MAIL.test(e)).map((e) => e.slice(e.indexOf("@"))));
-  const newest = await peekInbox(projectId, async (client, unread) => {
-    if (!unread.length) return 0;
-    let found = 0;
-    for (const m of await client.fetchAll(unread.slice(-30).join(","), { envelope: true }, { uid: true })) {
-      const from = (m.envelope?.from?.[0]?.address ?? "").toLowerCase();
-      if (from && (known.has(from) || domains.has(from.slice(from.indexOf("@"))))) found = Math.max(found, m.uid);
-    }
-    return found;
-  });
-  return newest ?? 0;
+  return (await peekInbox(projectId))?.find((m) => m.client)?.id ?? "";
 }
 
-/** Reads unseen mail, logs it, links it to leads and honours STOP requests. */
+/** Reads the waiting mail, logs it, links it to leads and honours STOP requests. */
 export async function readInbox(projectId: string) {
   const cfg = (await getSecrets(projectId)).email;
   if (!cfg?.imap) throw new Error("Inbox (IMAP) is not configured for this project");
-  const client = new ImapFlow({
-    host: cfg.imap.host,
-    port: cfg.imap.port,
-    secure: cfg.imap.port === 993,
-    auth: { user: cfg.imap.user, pass: cfg.imap.pass },
-    logger: false,
-  });
+  const client = mailbox(cfg.imap);
   const out: { from: string; subject: string; body: string; leadId: string | null; stop: boolean; auto: boolean; owner: string }[] = [];
   await client.connect();
   try {
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      const uids = ((await client.search({ seen: false }, { uid: true })) || []).slice(-10);
-      for (const uid of uids) {
-        const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
+    const found = await waitingMail(client, projectId, cfg.fromEmail.toLowerCase());
+    // clients first, ten at a time, told in the order they arrived
+    const batch = [...found.filter((m) => m.client), ...found.filter((m) => !m.client)].slice(0, 10).sort((a, b) => a.at - b.at);
+    for (const item of batch) {
+      const lock = await client.getMailboxLock(item.folder);
+      try {
+        const msg = await client.fetchOne(String(item.uid), { source: true }, { uid: true });
         if (!msg || !msg.source) continue;
         const mail = await simpleParser(msg.source);
         const from = (mail.from?.value?.[0]?.address ?? "").toLowerCase();
@@ -181,13 +261,13 @@ export async function readInbox(projectId: string) {
         const autoHdr = String(mail.headers.get("auto-submitted") ?? "");
         const auto = (autoHdr && autoHdr !== "no") || !!mail.headers.get("x-autoreply") || /auto[_-]?reply|bulk|junk/i.test(String(mail.headers.get("precedence") ?? "")) || /^(automatic reply|auto[- ]?reply|out of office|undeliverable|delivery status)/i.test(subj) || /^(mailer-daemon|postmaster)@/.test(from);
         const stop = !auto && STOP_RE.test(body.slice(0, 400));
-        await db.emailLog.create({ data: { projectId, leadId: lead?.id ?? null, direction: "IN", address: from, subject: mail.subject ?? "", body } });
+        await db.emailLog.create({ data: { projectId, leadId: lead?.id ?? null, direction: "IN", address: from, subject: subj, body, messageId: item.id } });
         if (lead && !auto) await db.lead.update({ where: { id: lead.id }, data: { status: stop ? "DO_NOT_CONTACT" : ["MEETING", "WON"].includes(lead.status) ? lead.status : "REPLIED" } });
-        await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
+        await client.messageFlagsAdd(String(item.uid), ["\\Seen"], { uid: true });
         out.push({ from, subject: subj, body, leadId: lead?.id ?? null, stop, auto, owner: lead?.ownerAgent ?? "" });
+      } finally {
+        lock.release();
       }
-    } finally {
-      lock.release();
     }
   } finally {
     await client.logout().catch(() => {});

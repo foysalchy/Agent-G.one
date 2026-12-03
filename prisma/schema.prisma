@@ -219,6 +219,7 @@ model EmailLog {
   address   String
   subject   String
   body      String
+  messageId String   @default("") // of incoming mail, so that none is handled twice
   createdAt DateTime @default(now())
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)

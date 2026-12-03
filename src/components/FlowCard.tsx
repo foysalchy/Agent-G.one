@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 
-type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; inbox: boolean; officeOnly: boolean; nonStop: boolean; now: string; hours: string; waiting: number; queuedAt: string | null; startAt: string | null };
+type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; inbox: boolean; inboxCheck: { at: string; error: string } | null; officeOnly: boolean; nonStop: boolean; now: string; hours: string; waiting: number; queuedAt: string | null; startAt: string | null };
 
 /** Shows the hand-over chain of the sales work and switches it on or off. */
 export default function FlowCard({ projectId, canManage, version }: { projectId: string; canManage: boolean; version: number }) {
@@ -97,6 +97,12 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
       )}
       <div className="mt-3 space-y-1 text-xs">
         <p className="text-zinc-500">{f.waiting} checked lead{f.waiting === 1 ? "" : "s"} not written to yet.{f.queuedAt && ` Mail team queued for ${new Date(f.queuedAt).toLocaleString()}.`}</p>
+        {f.inboxCheck &&
+          (f.inboxCheck.error ? (
+            <p className="text-red-500">The inbox could not be read at {new Date(f.inboxCheck.at).toLocaleTimeString()}: {f.inboxCheck.error}</p>
+          ) : (
+            <p className="text-zinc-500">Inbox last checked for client mail at {new Date(f.inboxCheck.at).toLocaleTimeString()}.</p>
+          ))}
         {!f.mail && <p className="text-amber-600">The proposals job is off, so nothing is mailed. Switch it on below.</p>}
         {!f.email && <p className="text-amber-600">Email sending is not set up (Settings → Connections).</p>}
         {!f.autoMode && <p className="text-amber-600">Auto mode is off: each email waits for your approval, and is not sent if you do not answer within 2 hours. For a fully hands-free flow, switch Auto mode on.</p>}

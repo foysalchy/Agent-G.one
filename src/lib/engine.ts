@@ -271,7 +271,7 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
   if (ctx.integ.smtp)
     tools.push({
       name: "send_email",
-      description: "Send ONE personalised outreach email to a lead (critical action: needs approval unless auto mode). A sender signature and an opt-out line are added automatically. Daily cap applies. Only email businesses with a real business reason; never spam.",
+      description: "Send ONE personalised outreach email to a lead (critical action: needs approval unless auto mode). Write only the greeting and the message: no closing such as 'Best regards', no name, job title, company, website or phone, because the company signature and an opt-out line are added automatically. Daily cap applies. Only email businesses with a real business reason; never spam.",
       input_schema: { type: "object", properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" }, leadId: { type: "string" } }, required: ["to", "subject", "body"] },
     });
   if (ctx.integ.smtp || ctx.integ.imap)
@@ -283,7 +283,7 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
   if (ctx.integ.imap)
     tools.push({
       name: "read_inbox",
-      description: "Read new (unseen) replies in the company inbox. Replies are matched to leads; 'STOP' requests are honoured automatically. Use send_email to answer.",
+      description: "Read new replies in the company inbox. Replies are matched to leads; 'STOP' requests are honoured automatically. Use send_email to answer.",
       input_schema: { type: "object", properties: {} },
     });
   const mine = ctx.integ.access.filter((a) => canUseAccess(ctx, agent, a.teamId));
@@ -873,7 +873,7 @@ async function execTool(
       const to = String(input.to ?? "");
       const g = await gate(ctx, agent, "Send outreach email", `To: ${to}\nSubject: ${String(input.subject ?? "")}\n\n${String(input.body ?? "").slice(0, 1200)}`);
       if (!g.ok) return `Not sent: ${g.note}`;
-      const r = await sendOutreach(ctx.projectId, agent.name, to, String(input.subject ?? ""), String(input.body ?? ""), input.leadId ? String(input.leadId) : undefined);
+      const r = await sendOutreach(ctx.projectId, agent.name, to, String(input.subject ?? ""), String(input.body ?? ""), input.leadId ? String(input.leadId) : undefined, agent.persona || undefined);
       await emit(ctx.runId, agent.id, "TOOL", `Emailed ${to}: ${String(input.subject ?? "").slice(0, 100)}`);
       return r;
     }
@@ -937,7 +937,7 @@ async function runAgent(ctx: RunCtx, agent: Agent, task: string, depth: number):
   const children = ctx.agents.filter((a) => a.parentId === agent.id);
   const system =
     `You are ${agent.name}, ${agent.role}, inside an AI-run company working on a project.\n` +
-    (agent.persona ? `Your personal name is ${agent.persona}; colleagues and clients know you as ${agent.persona}. Sign messages as ${agent.persona}.\n` : "") +
+    (agent.persona ? `Your personal name is ${agent.persona}; colleagues and clients know you as ${agent.persona}. Sign messages as ${agent.persona}, but never sign emails: they carry the company signature only.\n` : "") +
     `${agent.systemPrompt}\n\n` +
     ctx.company +
     (children.length
