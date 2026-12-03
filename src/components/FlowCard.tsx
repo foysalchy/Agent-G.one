@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 
-type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; waiting: number; queuedAt: string | null; startAt: string | null };
+type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; inbox: boolean; officeOnly: boolean; nonStop: boolean; now: string; hours: string; waiting: number; queuedAt: string | null; startAt: string | null };
 
 /** Shows the hand-over chain of the sales work and switches it on or off. */
 export default function FlowCard({ projectId, canManage, version }: { projectId: string; canManage: boolean; version: number }) {
@@ -21,7 +21,7 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
   if (!f || (!f.hunt && !f.mail)) return null;
 
   const current = f.startAt ? new Date(f.startAt).toTimeString().slice(0, 5) : "";
-  const save = (body: { on?: boolean; startAt?: string }) =>
+  const save = (body: { on?: boolean; officeOnly?: boolean; nonStop?: boolean; startAt?: string }) =>
     api<Flow>(`/api/projects/${projectId}/flow`, "PATCH", body)
       .then((x) => {
         setF(x);
@@ -41,10 +41,10 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
   }
 
   const steps = [
-    { name: "Find leads", note: "once a day or as set", ok: f.hunt },
+    { name: "Find leads", note: f.nonStop ? "again and again, 24/7" : "once a day", ok: f.hunt },
     { name: "Check email", note: "at once, free", ok: true },
-    { name: "Write and send", note: f.on ? "starts when finding ends" : "waits for its own time", ok: f.mail && f.email },
-    { name: "Answer replies", note: "checks mail free, AI only if new", ok: f.replies },
+    { name: "Write and send", note: !f.on ? "waits for its own time" : f.officeOnly ? "after finding, in sending hours" : "right after finding ends", ok: f.mail && f.email },
+    { name: "Answer replies", note: "client mail seen within 2 minutes", ok: f.replies && f.inbox },
   ];
 
   return (
@@ -73,6 +73,13 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
         ))}
       </ol>
       {f.hunt && canManage && (
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.nonStop} onChange={(e) => void save({ nonStop: e.target.checked })} />
+          Work 24/7, no fixed time <span className="text-xs text-zinc-500">(uses much more AI; stops at the daily token budget)</span>
+        </label>
+      )}
+      {f.nonStop && <p className="mt-1 text-xs text-zinc-500">Right now: {f.now}.</p>}
+      {f.hunt && canManage && !f.nonStop && (
         <form onSubmit={setStart} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <label className="flex items-center gap-2">
             Start every day at
@@ -81,6 +88,12 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
           <button className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">Save time</button>
           <span className="text-xs text-zinc-500">{saved ? "Saved." : "Your computer's time. The other steps follow by themselves."}</span>
         </form>
+      )}
+      {canManage && (
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.officeOnly} onChange={(e) => void save({ officeOnly: e.target.checked })} />
+          Send new mail only between {f.hours} <span className="text-xs text-zinc-500">(off: it goes as soon as it is ready; replies never wait)</span>
+        </label>
       )}
       <div className="mt-3 space-y-1 text-xs">
         <p className="text-zinc-500">{f.waiting} checked lead{f.waiting === 1 ? "" : "s"} not written to yet.{f.queuedAt && ` Mail team queued for ${new Date(f.queuedAt).toLocaleString()}.`}</p>

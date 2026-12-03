@@ -1,10 +1,14 @@
 import { db } from "./db";
 import { startRun } from "./engine";
-import { clientWorkWaiting, REPLY_JOB, runsByFlow } from "./flow";
+import { clientWorkWaiting, handOver, releaseQueued, REPLY_JOB, runsByFlow } from "./flow";
+import { nextStep } from "./nonstop";
+import { getSecrets } from "./secrets";
 import { DELIVERY_JOB } from "./dayPlan";
-import { hasNewMail } from "./outreach";
+import { hasNewMail, newClientMail } from "./outreach";
 
-const g = globalThis as unknown as { schedulerTimer?: ReturnType<typeof setInterval> };
+const g = globalThis as unknown as { schedulerTimer?: ReturnType<typeof setInterval>; mailCheckedAt?: number; mailChecking?: boolean; mailHandled?: Map<string, number> };
+
+const MAIL_CHECK_MS = 2 * 60_000;
 
 async function tokensLast24h(projectId: string) {
   const since = new Date(Date.now() - 24 * 3600 * 1000);
@@ -43,10 +47,53 @@ export async function fire(scheduleId: string, force = false) {
   return note;
 }
 
+/** A client's mail is answered within minutes, not at the reply job's next turn. Looking costs no AI. */
+export async function watchReplies() {
+  if (g.mailChecking || Date.now() - (g.mailCheckedAt ?? 0) < MAIL_CHECK_MS - 5_000) return;
+  g.mailChecking = true;
+  g.mailCheckedAt = Date.now();
+  const handled = (g.mailHandled ??= new Map());
+  try {
+    const jobs = (await db.schedule.findMany({ where: { enabled: true } })).filter((s) => REPLY_JOB.test(s.name));
+    for (const job of jobs) {
+      const uid = await newClientMail(job.projectId);
+      // each mail starts the team once; if that run fails, the job's regular turn picks it up
+      if (!uid || uid <= (handled.get(job.projectId) ?? 0)) continue;
+      if (await db.run.findFirst({ where: { projectId: job.projectId, status: "RUNNING" } })) {
+        g.mailCheckedAt = 0; // look again at the next tick
+        continue;
+      }
+      if ((await fire(job.id)).startsWith("Started")) handled.set(job.projectId, uid);
+    }
+  } catch (e) {
+    console.error("reply watch failed", e);
+  } finally {
+    g.mailChecking = false;
+  }
+}
+
+/** Projects without a fixed time: whoever is next starts as soon as the team is free. */
+export async function keepWorking() {
+  const projects = await db.schedule.findMany({ where: { enabled: true }, select: { projectId: true }, distinct: ["projectId"] });
+  for (const { projectId } of projects) {
+    try {
+      if (!(await getSecrets(projectId)).nonStop) continue;
+      const step = await nextStep(projectId);
+      if (step.jobId) await fire(step.jobId);
+      else if (step.handOver) await handOver(projectId, { fresh: [], hunted: false, rest: true }, (id, goal, brief, source) => startRun(id, goal, brief, source), async () => {});
+    } catch (e) {
+      console.error("non-stop step failed", e);
+    }
+  }
+}
+
 async function tick() {
   try {
+    await releaseQueued();
     const due = await db.schedule.findMany({ where: { enabled: true, nextRunAt: { lte: new Date() } }, orderBy: { nextRunAt: "asc" } });
     for (const s of due) await fire(s.id);
+    await keepWorking();
+    void watchReplies();
   } catch (e) {
     console.error("scheduler tick failed", e);
   }

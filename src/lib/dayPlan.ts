@@ -31,7 +31,7 @@ export function offsetFor(job: PlanJob, jobs: PlanJob[]) {
 export function whenText(job: PlanJob, jobs: PlanJob[], saver: boolean, flow: boolean) {
   const hunting = jobs.some((j) => HUNT_JOB.test(j.name));
   if (flow && hunting && MAIL_JOB.test(job.name)) return "by itself, after lead hunting";
-  if (REPLY_JOB.test(job.name)) return "by itself, when new mail arrives";
+  if (REPLY_JOB.test(job.name)) return "by itself, within minutes of a client's mail";
   if (DELIVERY_JOB.test(job.name)) return "by itself, when a client project is waiting";
   const every = everyFor(job, saver);
   const rhythm = every >= WEEK && every % WEEK === 0 ? (every === WEEK ? "once a week" : `every ${every / WEEK} weeks`) : every === DAY ? "every day" : `every ${every / DAY} days`;

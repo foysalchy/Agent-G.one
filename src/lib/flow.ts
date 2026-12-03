@@ -9,7 +9,8 @@ import path from "node:path";
 // the mail team starts by itself. It only hands work to jobs the Chairman has already switched on.
 
 export const FLOW_MARK = "AUTO HANDOFF";
-const QUEUE = "Once: auto handoff";
+export const QUEUE = "Once: auto handoff";
+const BATCH = 10; // most new leads handed over at once
 const SENDABLE = ["verified", "risky"];
 const FREE_MAIL = /@(gmail|outlook|hotmail|yahoo|live|icloud|proton(mail)?)\./i;
 export { HUNT_JOB, MAIL_JOB, REPLY_JOB };
@@ -90,26 +91,58 @@ export function nextSendTime(email: NonNullable<Secrets["email"]>, from: Date) {
   return from;
 }
 
+/** When the daily limit has room for `want` more mails (it counts the last 24 hours). */
+export async function roomAt(projectId: string, cap: number, want: number) {
+  const sent = await db.emailLog.findMany({ where: { projectId, direction: "OUT", createdAt: { gte: new Date(Date.now() - 86_400_000) } }, orderBy: { createdAt: "asc" }, select: { createdAt: true } });
+  const over = sent.length + Math.min(want, cap) - cap;
+  return { left: cap - sent.length, at: over <= 0 ? new Date() : new Date(sent[over - 1].createdAt.getTime() + 86_400_000 + 60_000) };
+}
+
+/** A queued hand-over that no longer has a reason to wait starts at the next tick. */
+export async function releaseQueued() {
+  // 10 minute waits for a busy team are left alone
+  const queued = await db.schedule.findMany({ where: { enabled: true, name: QUEUE, nextRunAt: { gt: new Date(Date.now() + 11 * 60_000) } } });
+  for (const q of queued) {
+    const s = await getSecrets(q.projectId);
+    if (s.officeOnly || !s.email) continue;
+    const { at } = await roomAt(q.projectId, s.email.dailyCap || 20, q.goal.match(/^- leadId /gm)?.length || 1);
+    if (at.getTime() <= Date.now()) await db.schedule.update({ where: { id: q.id }, data: { nextRunAt: new Date() } });
+  }
+}
+
 type Start = (projectId: string, goal: string, brief?: string, source?: "SCHEDULE") => Promise<{ id: string }>;
 
 /** Called when a run finished well: passes freshly found, checked leads straight to the mail team. */
 export async function flowAfterRun(projectId: string, runId: string, brief: string, start: Start, say: (note: string) => Promise<void>) {
-  // never from the mail step itself (no loops), and the hand-added list already writes its own mails
-  if (brief.includes(FLOW_MARK) || brief.startsWith("MANUAL WEBSITE LIST")) return;
+  // the hand-added list already writes its own mails
+  if (brief.startsWith("MANUAL WEBSITE LIST")) return;
   const run = await db.run.findUnique({ where: { id: runId } });
   if (!run) return;
+  if (brief.includes(FLOW_MARK)) {
+    // a mail round ended: the next batch follows. One that sent nothing ends the chain (no endless retries).
+    if (await db.emailLog.count({ where: { projectId, direction: "OUT", createdAt: { gte: run.createdAt } } })) await handOver(projectId, { fresh: [], hunted: false, rest: true }, start, say);
+    return;
+  }
   const fresh = await db.lead.findMany({ where: { projectId, status: "NEW", createdAt: { gte: run.createdAt }, opportunity: { not: "backlink" } } });
   const jobs = await db.schedule.findMany({ where: { projectId, enabled: true } });
   // a hunting run always passes on what is waiting, even on a day it found nothing new
   const hunted = jobs.some((s) => HUNT_JOB.test(s.name) && s.goal === run.goal);
   if (!fresh.length && !hunted) return;
   for (const l of fresh) await checkLead(l.id).catch(() => {});
+  await handOver(projectId, { fresh, hunted, rest: false }, start, say);
+}
+
+/** Gives the leads that are ready to the mail team: now if possible, otherwise queued. */
+export async function handOver(projectId: string, { fresh, hunted, rest }: { fresh: { id: string }[]; hunted: boolean; rest: boolean }, start: Start, say: (note: string) => Promise<void>) {
+  const jobs = await db.schedule.findMany({ where: { projectId, enabled: true } });
   const secrets = await getSecrets(projectId);
   if (secrets.flowOff) return;
   const waiting = await waitingLeads(projectId);
   const due = hunted ? await followUpsDue(projectId) : [];
   const ids = new Set(fresh.map((l) => l.id));
-  if (!due.length && !(hunted ? waiting.length : waiting.filter((l) => ids.has(l.id)).length))
+  const all = hunted || rest;
+  if (rest && !waiting.length) return;
+  if (!due.length && !(all ? waiting.length : waiting.filter((l) => ids.has(l.id)).length))
     return say(`Auto handoff: nothing to mail (${fresh.length} new lead(s), none with an email published on its website; no follow-up due).`);
   const ready = waiting.length + due.length;
   const job = jobs.find((s) => MAIL_JOB.test(s.name));
@@ -122,11 +155,14 @@ export async function flowAfterRun(projectId: string, runId: string, brief: stri
   }
 
   const cap = mail.dailyCap || 20;
-  const sent = await db.emailLog.count({ where: { projectId, direction: "OUT", createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
-  const left = cap - sent;
+  const want = Math.min(BATCH, cap, waiting.length + due.length);
+  const room = await roomAt(projectId, cap, want);
   const now = new Date();
-  const when = nextSendTime(mail, left > 0 ? now : new Date(now.getTime() + 86_400_000));
-  const batch = waiting.slice(0, Math.min(10, left > 0 ? left : cap));
+  // yesterday's mails leave the 24 hour window within minutes: wait for them. A long wait is not worth it if some can go now.
+  const soon = room.at.getTime() - now.getTime() <= 2 * 3_600_000;
+  const free = soon || room.left <= 0 ? room.at : now;
+  const when = secrets.officeOnly ? nextSendTime(mail, free) : free;
+  const batch = waiting.slice(0, Math.min(BATCH, cap, soon || room.left <= 0 ? cap : room.left));
   const text =
     `${FLOW_MARK}: new leads were just collected and their email addresses checked. Do the next step now.\n${job.goal}\n` +
     (batch.length ? "Write to these leads first. Their email is already checked, so do not search for or verify it again. Skip any that is no longer NEW.\n" + batch.map((l) => `- leadId ${l.id} | ${l.name} | ${l.email} [${l.emailStatus}] | ${l.opportunity.slice(0, 200)}`).join("\n") : "There is no new lead to write to.") +

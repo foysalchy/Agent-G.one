@@ -20,6 +20,8 @@ export interface AccessEntry {
 }
 
 export interface Secrets {
+  nonStop?: boolean; // true = no fixed daily time: the sales work goes round 24/7, within the budgets
+  officeOnly?: boolean; // true = cold mail only inside the sending hours; otherwise it goes as soon as it is ready
   flowOff?: boolean; // true = do not start the mail team automatically after leads are found
   access?: AccessEntry[];
   github?: { repo: string; branch: string; token: string };

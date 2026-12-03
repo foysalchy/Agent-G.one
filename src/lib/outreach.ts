@@ -24,13 +24,17 @@ function hourIn(tz: string) {
 
 const MIN_GAP_HOURS = 72;
 const MAX_TOUCHES = 3;
+const MAX_REPLIES_A_DAY = 5; // to one lead: stops two auto-responders talking to each other
+const FREE_MAIL = /@(gmail|outlook|hotmail|yahoo|live|icloud|proton(mail)?)\./i;
 
 /**
  * Sends one outreach email. Enforces: the lead exists and is owned by ONE agent, address verified,
- * touch limits and spacing, office hours (cold mail), daily cap, pre-send quality check, identity footer + opt-out line.
+ * touch limits and spacing, sending hours if asked for and daily cap (cold mail only: an answer to a client never waits),
+ * pre-send quality check, identity footer + opt-out line.
  */
 export async function sendOutreach(projectId: string, agentName: string, to: string, subject: string, body: string, leadId?: string) {
-  const cfg = (await getSecrets(projectId)).email;
+  const secrets = await getSecrets(projectId);
+  const cfg = secrets.email;
   if (!cfg) throw new Error("Email is not configured for this project");
   to = cleanEmail(to);
   if (!EMAIL_RE.test(to)) throw new Error("Invalid recipient address");
@@ -48,14 +52,18 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
     if (prior.length >= MAX_TOUCHES) throw new Error(`Already sent ${prior.length} emails to this lead (max ${MAX_TOUCHES}). Stop contacting them.`);
     const hours = prior[0] ? (Date.now() - prior[0].createdAt.getTime()) / 3_600_000 : Infinity;
     if (hours < MIN_GAP_HOURS) throw new Error(`Last email to this lead was ${Math.floor(hours)}h ago; wait at least ${MIN_GAP_HOURS}h between follow-ups`);
-    const start = cfg.officeStart ?? 9;
-    const end = cfg.officeEnd ?? 17;
-    const tz = cfg.timezone || "UTC";
-    const h = hourIn(tz);
-    if (h < start || h >= end) throw new Error(`Outside sending hours (${start}:00-${end}:00 ${tz}, now ${h}:00). Try again in the next cycle.`);
+    if (secrets.officeOnly) {
+      const start = cfg.officeStart ?? 9;
+      const end = cfg.officeEnd ?? 17;
+      const tz = cfg.timezone || "UTC";
+      const h = hourIn(tz);
+      if (h < start || h >= end) throw new Error(`Outside sending hours (${start}:00-${end}:00 ${tz}, now ${h}:00). Try again in the next cycle.`);
+    }
+    const cap = cfg.dailyCap || 20;
+    if ((await sentToday(projectId)) >= cap) throw new Error(`Daily email cap reached (${cap}/24h). Try again later.`);
+  } else if (prior.filter((m) => Date.now() - m.createdAt.getTime() < 86_400_000).length >= MAX_REPLIES_A_DAY) {
+    throw new Error(`Already ${MAX_REPLIES_A_DAY} emails to this lead in 24h. Leave the rest for the Chairman.`);
   }
-  const cap = cfg.dailyCap || 20;
-  if ((await sentToday(projectId)) >= cap) throw new Error(`Daily email cap reached (${cap}/24h). Try again later.`);
 
   const senderDomain = cfg.fromEmail.split("@")[1]?.toLowerCase() ?? "";
   const problems = preSendCheck(subject, body, senderDomain);
@@ -80,8 +88,8 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
   return `Email sent to ${to} (lead owner: ${lead.ownerAgent || agentName})`;
 }
 
-/** Looks for unread mail without opening or marking it. null = could not tell. */
-export async function hasNewMail(projectId: string) {
+/** Looks at the unread mail without opening or marking any of it. null = could not tell. */
+async function peekInbox<T>(projectId: string, look: (client: ImapFlow, unread: number[]) => Promise<T>) {
   const cfg = (await getSecrets(projectId)).email;
   if (!cfg?.imap) return null;
   const client = new ImapFlow({ host: cfg.imap.host, port: cfg.imap.port, secure: cfg.imap.port === 993, auth: { user: cfg.imap.user, pass: cfg.imap.pass }, logger: false, connectionTimeout: 15_000, socketTimeout: 30_000 });
@@ -90,7 +98,7 @@ export async function hasNewMail(projectId: string) {
     await client.connect();
     const lock = await client.getMailboxLock("INBOX");
     try {
-      return ((await client.search({ seen: false }, { uid: true })) || []).length > 0;
+      return await look(client, (await client.search({ seen: false }, { uid: true })) || []);
     } finally {
       lock.release();
     }
@@ -99,6 +107,26 @@ export async function hasNewMail(projectId: string) {
   } finally {
     await client.logout().catch(() => {});
   }
+}
+
+export const hasNewMail = (projectId: string) => peekInbox(projectId, async (_client, unread) => unread.length > 0);
+
+/** The newest unread mail from a business we have written to (same address or same company domain). 0 = none. */
+export async function newClientMail(projectId: string) {
+  const leads = await db.lead.findMany({ where: { projectId, status: { not: "DO_NOT_CONTACT" }, emails: { some: { direction: "OUT" } } }, select: { email: true } });
+  const known = new Set(leads.map((l) => l.email.toLowerCase()).filter(Boolean));
+  if (!known.size) return 0;
+  const domains = new Set([...known].filter((e) => !FREE_MAIL.test(e)).map((e) => e.slice(e.indexOf("@"))));
+  const newest = await peekInbox(projectId, async (client, unread) => {
+    if (!unread.length) return 0;
+    let found = 0;
+    for (const m of await client.fetchAll(unread.slice(-30).join(","), { envelope: true }, { uid: true })) {
+      const from = (m.envelope?.from?.[0]?.address ?? "").toLowerCase();
+      if (from && (known.has(from) || domains.has(from.slice(from.indexOf("@"))))) found = Math.max(found, m.uid);
+    }
+    return found;
+  });
+  return newest ?? 0;
 }
 
 /** Reads unseen mail, logs it, links it to leads and honours STOP requests. */

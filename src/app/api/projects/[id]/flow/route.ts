@@ -4,6 +4,7 @@ import { handle, requireProject } from "@/lib/auth";
 import { retime } from "@/lib/autopilot";
 import { getSecrets, saveSecrets } from "@/lib/secrets";
 import { HUNT_JOB, MAIL_JOB, waitingLeads } from "@/lib/flow";
+import { nextStep } from "@/lib/nonstop";
 
 async function view(projectId: string) {
   const [s, project, jobs, waiting, queued] = await Promise.all([
@@ -20,6 +21,11 @@ async function view(projectId: string) {
     mail: jobs.some((j) => MAIL_JOB.test(j.name)),
     replies: jobs.some((j) => /inbox|answer replies/i.test(j.name)),
     email: !!s.email?.smtp?.pass,
+    inbox: !!s.email?.imap,
+    officeOnly: !!s.officeOnly,
+    nonStop: !!s.nonStop,
+    now: s.nonStop ? (await nextStep(projectId)).why : "",
+    hours: `${s.email?.officeStart ?? 9}:00-${s.email?.officeEnd ?? 17}:00 ${s.email?.timezone ?? "UTC"}`,
     waiting: waiting.length,
     queuedAt: queued?.nextRunAt ?? null,
     startAt: jobs.filter((j) => HUNT_JOB.test(j.name)).sort((a, b) => +a.createdAt - +b.createdAt)[0]?.nextRunAt ?? null,
@@ -35,9 +41,12 @@ export const GET = handle(async (_req: Request, ctx: RouteContext<"/api/projects
 export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/projects/[id]/flow">) => {
   const { id } = await ctx.params;
   await requireProject(id, "ADMIN");
-  const p = z.object({ on: z.boolean().optional(), startAt: z.iso.datetime().optional() }).safeParse(await req.json().catch(() => null));
+  const p = z.object({ on: z.boolean().optional(), officeOnly: z.boolean().optional(), nonStop: z.boolean().optional(), startAt: z.iso.datetime().optional() }).safeParse(await req.json().catch(() => null));
   if (!p.success) return Response.json({ error: "Invalid setting" }, { status: 400 });
-  const { on, startAt } = p.data;
+  const { on, officeOnly, nonStop, startAt } = p.data;
+  // giving a daily time ends the 24/7 mode
+  if (nonStop !== undefined || startAt) await saveSecrets(id, { ...(await getSecrets(id)), nonStop: startAt ? false : nonStop });
+  if (officeOnly !== undefined) await saveSecrets(id, { ...(await getSecrets(id)), officeOnly });
   if (on !== undefined) {
     await saveSecrets(id, { ...(await getSecrets(id)), flowOff: !on });
     // switching it off also drops a handoff that is still waiting
