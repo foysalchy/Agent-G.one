@@ -16,6 +16,8 @@ import { checkLead, flowAfterRun } from "./flow";
 import { docsAppend, docsCreate, driveList, driveRead, driveSearch, gmailDraft, gmailRead, gmailSearch, gmailSend, searchPerformance, searchSites, sheetsCreate, sheetsRead, sheetsWrite, slidesCreate } from "./google";
 import { afterClientRun, saveHumanTask } from "./humanTasks";
 import { requestMeeting } from "./meetingRequest";
+import { requestPrice } from "./price";
+import { pageSpeed } from "./pagespeed";
 import { mapsSearch } from "./mapsScrape";
 import { companyPrompt } from "./company";
 import { renderDesign, renderVideo, saveOutputImage, videoFrames } from "./creative";
@@ -37,7 +39,7 @@ const MARGINS_CSV = "research/product-margins.csv";
 const isPriceRole = (a: Agent) => /product research|sourcing|pricing|e-?commerce/i.test(`${a.name} ${a.role}`);
 const WORKSPACE_ROOT = path.join(process.cwd(), "workspace");
 
-type Integrations = { shopify: boolean; shopifyAuto: boolean; github: boolean; serp: boolean; cj: boolean; smtp: boolean; imap: boolean; fbads: boolean; image: boolean; google: string[]; autoSend: boolean; access: { id: string; type: string; teamId?: string }[] };
+type Integrations = { shopify: boolean; shopifyAuto: boolean; github: boolean; serp: boolean; cj: boolean; pagespeed: boolean; smtp: boolean; imap: boolean; fbads: boolean; image: boolean; google: string[]; autoSend: boolean; access: { id: string; type: string; teamId?: string }[] };
 type RunCtx = CollabCtx & { company: string; meetingsEnabled: boolean; browserEnabled: boolean; writers: Map<string, string>; lookups: number; integ: Integrations; delegations: Map<string, { n: number; ok: boolean; report: string }>; notes: string[] };
 
 /** Delivers a live message from the Chairman to the CEO of the run that is currently working on this project. */
@@ -201,8 +203,13 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
     },
     {
       name: "meeting_request",
-      description: "A lead wants a meeting or call, or wants to discuss price or scope: puts it on the Chairman's My tasks list with the lead's details and last messages.",
+      description: "A lead wants a meeting or call, or wants to discuss scope: puts it on the Chairman's My tasks list with the lead's details and last messages.",
       input_schema: { type: "object", properties: { leadId: { type: "string" }, email: { type: "string" }, wants: { type: "string", description: "what the client wants" }, when: { type: "string", description: "times they suggested" }, summary: { type: "string", description: "the conversation so far, short" } }, required: ["wants"] },
+    },
+    {
+      name: "price_request",
+      description: "A lead asks about price, cost or a quote: puts it on the Chairman's My tasks list. The Chairman names the price; the team sends it afterwards.",
+      input_schema: { type: "object", properties: { leadId: { type: "string" }, email: { type: "string" }, wants: { type: "string", description: "what exactly they ask a price for" }, analysis: { type: "string", description: "their website's measured weak points, the work needed and its size, to help the Chairman set the price" } }, required: ["wants", "analysis"] },
     },
     {
       name: "update_lead",
@@ -268,10 +275,16 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
     description: "Search Google Maps for businesses, e.g. 'dentist in Dhaka' (read directly, free; slow, at most 15 per search, so search a specific area). Returns name, address, phone, website, rating and review count. Businesses with good reviews but no website are prime leads.",
     input_schema: { type: "object", properties: { query: { type: "string" }, limit: { type: "number", description: "default 10, max 15" } }, required: ["query"] },
   });
+  if (ctx.integ.pagespeed)
+    tools.push({
+      name: "check_pagespeed",
+      description: "Google PageSpeed test of a website (mobile): Performance, Accessibility, Best Practices and SEO scores, Core Web Vitals and the weak points. Takes up to a minute.",
+      input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    });
   if (ctx.integ.smtp)
     tools.push({
       name: "send_email",
-      description: "Send ONE personalised outreach email to a lead (critical action: needs approval unless auto mode). Write only the greeting and the message: no closing such as 'Best regards', no name, job title, company, website or phone, because the company signature and an opt-out line are added automatically. Daily cap applies. Only email businesses with a real business reason; never spam.",
+      description: "Send ONE personalised outreach email to a lead (critical action: needs approval unless auto mode). Never include a price or any amount of money unless the Chairman approved it for this lead. Write only the greeting and the message: no closing such as 'Best regards', no name, job title, company, website or phone, because the company signature and an opt-out line are added automatically. Daily cap applies. Only email businesses with a real business reason; never spam.",
       input_schema: { type: "object", properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" }, leadId: { type: "string" } }, required: ["to", "subject", "body"] },
     });
   if (ctx.integ.smtp || ctx.integ.imap)
@@ -583,6 +596,15 @@ async function execTool(
       const r = await auditWebsite(String(input.url ?? ""));
       await emit(ctx.runId, agent.id, "BROWSE", JSON.stringify({ kind: "page", url: r.finalUrl, title: `Website audit: ${r.verdict}`, text: `${r.verdict}\nHTTP ${r.status}, ${r.ms} ms\n\n${r.issues.map((i) => `• ${i}`).join("\n") || "No issues found"}` }));
       return JSON.stringify(r);
+    }
+    if (name === "price_request") {
+      const out = await requestPrice(ctx.projectId, agent.persona || agent.name, ctx.runId, input);
+      await emit(ctx.runId, agent.id, "TOOL", out.slice(0, 200));
+      return out;
+    }
+    if (name === "check_pagespeed" && ctx.integ.pagespeed) {
+      await emit(ctx.runId, agent.id, "TOOL", `PageSpeed test: ${String(input.url ?? "").slice(0, 150)}`);
+      return pageSpeed(String(input.url ?? ""), (await getSecrets(ctx.projectId)).pagespeedKey!);
     }
     if (name === "save_lead") {
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -956,7 +978,10 @@ async function runAgent(ctx: RunCtx, agent: Agent, task: string, depth: number):
         (ctx.integ.cj ? "CJdropshipping costs come from supplier_prices. " : "No supplier API is connected: use search_web for supplier prices (AliExpress, Alibaba, CJdropshipping) and mark them unverified. ") +
         "Alibaba prices are usually bulk prices with a minimum order: state the minimum order and never treat them as single-unit dropshipping cost. Compare the same product and pack size. Reject products that lose money or have a thin margin after ads.\n"
       : "") +
-    "When a lead wants a meeting or call, or to settle price or scope, call meeting_request; the Chairman holds the meeting. " +
+    "When a lead wants a meeting or call, or to settle scope, call meeting_request; the Chairman holds the meeting. " +
+    "PRICES: never write a price, rate, range or discount to a client, even if the company profile or the task lists prices (those are internal). When a client asks what it costs, check their website, call price_request with your analysis, and reply once without any figure. Only a task starting with PRICE APPROVED lets you send the figures given there.\n" +
+    "CLIENT MAIL STYLE: short, professional and polite, no hype. Name two or three real weak points of their website that you measured or that are in the lead's notes (speed and SEO first), say in plain words what each costs their business, offer to fix them and ask for a reply. Never state a score or problem you did not see. State a guarantee only if the company profile has a Promise to clients, and exactly as far as written there.\n" +
+    (ctx.integ.pagespeed ? "For real speed, SEO and Core Web Vitals figures run check_pagespeed on the client's site before writing.\n" : "") +
     "Sales/outreach rules: use check_website and find_places to find real businesses that need web, SEO or content services; save every qualified lead with save_lead and the concrete opportunity. " +
     "When emailing: be honest and specific (mention what you actually found, e.g. the real audit issues), never invent facts, reviews or credentials, one relevant mail per lead, never contact DO_NOT_CONTACT leads, and stop immediately if someone says STOP.\n" +
     "Whatever the team cannot do itself (technical website problems, missing access, work inside another service) goes on the Chairman's list with human_task instead of only being mentioned in a report. When a client agrees to buy, add a human_task to confirm the sale and take payment; never take payment or sign anything yourself.\n" +
@@ -1074,7 +1099,7 @@ export async function startRun(projectId: string, goal: string, brief?: string, 
     notes: [],
     integ: await (async () => {
       const s = await getSecrets(projectId);
-      return { shopify: !!s.shopify, shopifyAuto: !!s.shopify?.allowAuto, github: !!s.github?.token, serp: !!s.serpKey, cj: !!s.cjKey, smtp: !!s.email?.smtp?.pass, imap: !!s.email?.imap, fbads: !!s.fbads?.token, image: !!(await getAi(projectId)).image, google: s.google?.refreshToken ? (s.google.granted ?? []).filter((x) => s.google!.services.includes(x)) : [], autoSend: !!s.google?.allowAutoSend, access: (s.access ?? []).map((a) => ({ id: a.id, type: a.type, teamId: a.teamId })) };
+      return { shopify: !!s.shopify, shopifyAuto: !!s.shopify?.allowAuto, github: !!s.github?.token, serp: !!s.serpKey, cj: !!s.cjKey, pagespeed: !!s.pagespeedKey, smtp: !!s.email?.smtp?.pass, imap: !!s.email?.imap, fbads: !!s.fbads?.token, image: !!(await getAi(projectId)).image, google: s.google?.refreshToken ? (s.google.granted ?? []).filter((x) => s.google!.services.includes(x)) : [], autoSend: !!s.google?.allowAutoSend, access: (s.access ?? []).map((a) => ({ id: a.id, type: a.type, teamId: a.teamId })) };
     })(),
     cancelled: false,
   };

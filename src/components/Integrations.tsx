@@ -8,6 +8,7 @@ type View = {
   github: { repo: string; branch: string; hasToken: boolean } | null;
   email: { fromName: string; fromEmail: string; signature: string; dailyCap: number; officeStart: number; officeEnd: number; timezone: string; smtpHost: string; smtpPort: number; smtpUser: string; hasSmtpPass: boolean; imapHost: string; imapPort: number; hasImap: boolean } | null;
   hasSerpKey: boolean;
+  hasPagespeedKey: boolean;
   hasCjKey: boolean;
   google: { clientId: string; hasSecret: boolean; connected: boolean; email: string; services: string[]; granted: string[]; allowAutoSend: boolean } | null;
   shopify: { shop: string; clientId: string; hasToken: boolean; hasSecret: boolean; allowAuto: boolean } | null;
@@ -230,6 +231,24 @@ export default function Integrations({ projectId }: { projectId: string }) {
               </label>
               <button className={btn}>Save Facebook Ads</button>
               {v.fbads && <button type="button" onClick={() => save({ fbads: null }, "Facebook Ads removed")} className="rounded-md border border-red-400 px-3 py-2 text-sm text-red-600">Remove</button>}
+            </form>
+          </div>
+
+          <div>
+            <h3 className="mb-1 text-sm font-medium">Website speed test {v.hasPagespeedKey && <span className="text-emerald-600">● Google PageSpeed on</span>}</h3>
+            <p className="mb-2 text-xs text-zinc-500">With a free Google <b>PageSpeed Insights API</b> key (Google Cloud Console → enable the API → create an API key) the team measures a client&apos;s real Performance, SEO and Core Web Vitals and names the weak points. Without it, only the basic website check is used.</p>
+            <form
+              className="mb-2 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = e.currentTarget;
+                void save({ pagespeedKey: val(f, "pagespeedKey") }, "PageSpeed API key");
+                (f.elements.namedItem("pagespeedKey") as HTMLInputElement).value = "";
+              }}
+            >
+              <input name="pagespeedKey" type="password" autoComplete="off" required placeholder={v.hasPagespeedKey ? "PageSpeed API key (saved)" : "PageSpeed API key"} aria-label="PageSpeed API key" className={input} />
+              <button className={btn}>Save</button>
+              {v.hasPagespeedKey && <button type="button" onClick={() => save({ pagespeedKey: null }, "PageSpeed API key removed")} className="rounded-md border border-red-400 px-3 py-2 text-sm text-red-600">Remove</button>}
             </form>
           </div>
 

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import ClientHandover from "./ClientHandover";
 
-type Task = { id: string; title: string; details: string; priority: string; status: string; by: string; runId: string | null; kind: string; leadId: string | null; createdAt: string };
+type Task = { id: string; title: string; details: string; priority: string; status: string; by: string; runId: string | null; kind: string; leadId: string | null; answer: string; createdAt: string };
 
 const RANK: Record<string, number> = { HIGH: 0, NORMAL: 1, LOW: 2 };
 const TONE: Record<string, string> = { HIGH: "bg-red-100 text-red-700", NORMAL: "bg-amber-100 text-amber-800", LOW: "bg-zinc-200 text-zinc-700" };
@@ -37,6 +37,19 @@ export default function HumanTasks({ projectId, canEdit }: { projectId: string; 
     }
   }
 
+  async function sendPrice(e: React.FormEvent<HTMLFormElement>, id: string) {
+    e.preventDefault();
+    setError("");
+    const answer = String(new FormData(e.currentTarget).get("answer") ?? "");
+    try {
+      const r = await api<{ state: string; error?: string }>(url, "PATCH", { id, answer });
+      if (r.state === "failed") setError(`Price saved. The team could not start yet (${r.error}); it will try again by itself.`);
+      load();
+    } catch (x) {
+      setError(x instanceof Error ? x.message : "Failed");
+    }
+  }
+
   const open = (tasks ?? []).filter((t) => t.status === "OPEN" || t.id === handover).sort((a, b) => (RANK[a.priority] ?? 1) - (RANK[b.priority] ?? 1));
   const done = (tasks ?? []).filter((t) => t.status === "DONE" && t.id !== handover);
 
@@ -52,6 +65,13 @@ export default function HumanTasks({ projectId, canEdit }: { projectId: string; 
         )}
       </div>
       {t.details && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-zinc-500">{t.details}</p>}
+      {t.kind === "PRICE" && t.answer && <p className="mt-2 whitespace-pre-wrap break-words text-sm">Your price: {t.answer}</p>}
+      {canEdit && t.kind === "PRICE" && t.status === "OPEN" && (
+        <form onSubmit={(e) => void sendPrice(e, t.id)} className="mt-2 space-y-2">
+          <textarea name="answer" required minLength={2} maxLength={3000} rows={3} aria-label="Your price and notes" placeholder="Your price and what it includes, e.g. Speed optimisation 350 USD one time, 7 days" className="w-full rounded-lg border border-line px-3 py-2 text-sm" />
+          <button className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">Send this price to the client</button>
+        </form>
+      )}
       {canEdit && t.kind === "MEETING" && (handover === t.id ? (
         <ClientHandover projectId={projectId} client={t.title.replace(/^Meeting with /, "")} leadId={t.leadId ?? undefined} taskId={t.id} onDone={load} onClose={() => setHandover(null)} />
       ) : t.status === "OPEN" && (

@@ -31,6 +31,7 @@ const schema = z.object({
     .optional(),
   serpKey: z.string().trim().max(300).nullable().optional(),
   cjKey: z.string().trim().max(200).nullable().optional(),
+  pagespeedKey: z.string().trim().max(200).nullable().optional(),
   google: z.object({ clientId: z.string().max(300), clientSecret: z.string().max(300).optional(), services: z.array(z.enum(["gmail", "drive", "docs", "sheets", "slides", "searchconsole"])).max(6), allowAutoSend: z.boolean().default(false) }).nullable().optional(),
   shopify: z.object({ shop: z.string().max(200), token: z.string().max(300).optional(), clientId: z.string().max(200).optional(), clientSecret: z.string().max(300).optional(), allowAuto: z.boolean().default(false) }).nullable().optional(),
   fbads: z.object({ accountId: z.string().max(40), maxDailyBudget: z.number().positive().max(100000), allowAuto: z.boolean().default(false), token: z.string().max(1000).optional() }).nullable().optional(),
@@ -103,6 +104,8 @@ export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/project
   else if (d.serpKey) next.serpKey = d.serpKey;
   if (d.cjKey === null) delete next.cjKey;
   else if (d.cjKey) next.cjKey = d.cjKey;
+  if (d.pagespeedKey === null) delete next.pagespeedKey;
+  else if (d.pagespeedKey) next.pagespeedKey = d.pagespeedKey;
 
   await saveSecrets(id, next);
   return Response.json(publicView(next));

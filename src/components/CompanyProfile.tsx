@@ -11,11 +11,12 @@ const FIELDS: { key: keyof Company; label: string; hint: string; rows?: number }
   { key: "name", label: "Company name", hint: "e.g. Bhaiya Soft" },
   { key: "website", label: "Website link", hint: "https://…" },
   { key: "about", label: "About the company", hint: "What you do, experience, past work", rows: 3 },
-  { key: "services", label: "Services and prices", hint: "e.g. Business website $300-800, SEO $150 a month", rows: 4 },
+  { key: "services", label: "Services and prices", hint: "e.g. Business website $300-800, SEO $150 a month (prices are never mailed without your approval)", rows: 4 },
   { key: "brand", label: "Brand", hint: "How to sound, colours, style, what never to say", rows: 2 },
   { key: "clients", label: "Ideal clients", hint: "e.g. clinics, restaurants, online shops" },
   { key: "location", label: "City / country", hint: "e.g. Dhaka, Bangladesh" },
   { key: "meetings", label: "Meeting times or booking link", hint: "e.g. Sun-Thu 3pm-6pm" },
+  { key: "promise", label: "Promise to clients", hint: "What the team may guarantee in mail, e.g. Google PageSpeed 95+ on all four scores", rows: 3 },
 ];
 
 export default function CompanyProfile({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {

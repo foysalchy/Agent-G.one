@@ -38,6 +38,7 @@ export interface Secrets {
   };
   serpKey?: string; // SerpApi: Amazon / Walmart / Google Shopping prices
   cjKey?: string; // CJdropshipping: real supplier prices
+  pagespeedKey?: string; // Google PageSpeed Insights: real speed and SEO scores
   google?: {
     clientId: string;
     clientSecret: string;
@@ -108,6 +109,7 @@ export function publicView(s: Secrets) {
     access: (s.access ?? []).map((a) => ({ id: a.id, label: a.label, type: a.type, url: a.url, username: a.username, port: a.port ?? null, loginUrl: a.loginUrl ?? "", siteUrl: a.siteUrl ?? "", rootDir: a.rootDir ?? "", teamId: a.teamId ?? "", notes: a.notes, hasSecret: !!a.secret })),
     hasSerpKey: !!s.serpKey,
     hasCjKey: !!s.cjKey,
+    hasPagespeedKey: !!s.pagespeedKey,
     google: s.google ? { clientId: s.google.clientId, hasSecret: !!s.google.clientSecret, connected: !!s.google.refreshToken, email: s.google.email ?? "", services: s.google.services, granted: s.google.granted ?? [], allowAutoSend: s.google.allowAutoSend } : null,
     shopify: s.shopify ? { shop: s.shopify.shop, clientId: s.shopify.clientId ?? "", hasToken: !!s.shopify.token, hasSecret: !!s.shopify.clientSecret, allowAuto: s.shopify.allowAuto } : null,
     fbads: s.fbads ? { accountId: s.fbads.accountId, maxDailyBudget: s.fbads.maxDailyBudget, allowAuto: s.fbads.allowAuto, hasToken: !!s.fbads.token } : null,

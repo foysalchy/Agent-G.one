@@ -274,6 +274,7 @@ model HumanTask {
   // TASK | MEETING
   kind      String    @default("TASK")
   leadId    String?
+  answer    String    @default("") // PRICE tasks: the Chairman's price
   createdAt DateTime  @default(now())
   doneAt    DateTime?
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)

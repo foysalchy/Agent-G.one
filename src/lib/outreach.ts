@@ -5,6 +5,8 @@ import { simpleParser } from "mailparser";
 import { db } from "./db";
 import { getSecrets, type Secrets } from "./secrets";
 import { cleanEmail, preSendCheck } from "./prospect";
+import { unapprovedPrices } from "./price";
+import { getCompany } from "./company";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const STOP_RE = /\b(unsubscribe|stop|remove me|do not contact|don't contact|not interested)\b/i;
@@ -98,7 +100,9 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
   // the only signature on a mail is the one the Chairman wrote
   body = stripSignOff(body, cfg.signature, persona);
   const senderDomain = cfg.fromEmail.split("@")[1]?.toLowerCase() ?? "";
-  const problems = preSendCheck(subject, body, senderDomain);
+  const prices = await unapprovedPrices(projectId, lead.id, `${subject}\n${body}`);
+  if (prices.length) throw new Error(`Not sent: never write a price to a client (${prices.slice(0, 3).join(", ")}). Remove it. If the client asked what it costs, call price_request; the Chairman names the price.`);
+  const problems = preSendCheck(subject, body, senderDomain, (await getCompany(projectId)).promise);
   if (problems.length) throw new Error(`Pre-send check failed - fix and retry: ${problems.join("; ")}`);
 
   const text = `${body.trim()}\n\n--\n${cfg.signature}\n\nIf you'd rather not hear from us, just reply "STOP" and we won't contact you again.`;

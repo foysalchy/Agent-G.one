@@ -1,18 +1,19 @@
 import { db } from "./db";
 
 /** What every agent should know about the Chairman's company. */
-export const COMPANY_FIELDS = ["name", "website", "about", "services", "brand", "clients", "location", "meetings"] as const;
+export const COMPANY_FIELDS = ["name", "website", "about", "services", "brand", "clients", "location", "meetings", "promise"] as const;
 export type Company = Record<(typeof COMPANY_FIELDS)[number], string>;
 
 const LABEL: Company = {
   name: "Company name",
   website: "Website",
   about: "About the company",
-  services: "Services and prices",
+  services: "Services and prices (prices are internal: never write them to a client)",
   brand: "Brand (tone, colours, style)",
   clients: "Ideal clients",
   location: "City / country",
   meetings: "Meeting times or booking link",
+  promise: "Promise to clients (may be stated in client mail exactly as written, never widened)",
 };
 
 export function parseCompany(json: string): Company {

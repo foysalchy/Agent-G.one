@@ -7,7 +7,7 @@ export interface NewTask {
   priority: string;
   by: string;
   runId?: string;
-  kind?: "TASK" | "MEETING";
+  kind?: "TASK" | "MEETING" | "PRICE";
   leadId?: string;
 }
 

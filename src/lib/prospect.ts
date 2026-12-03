@@ -101,10 +101,10 @@ export async function verifyEmail(email: string, foundOnSite: boolean) {
   return role ? { status: "risky" as EmailStatus, reason: "shared/role mailbox (info@, contact@…) found on the site" } : { status: "verified" as EmailStatus, reason: "personal address found on the company's own site; domain accepts mail" };
 }
 
-const BANNED = /\b(guarantee[d]?|act now|100% free|risk[- ]free|click here|limited time|no obligation|winner|congratulations|earn \$|make money|urgent|dear (sir|madam|friend))\b/i;
+const BANNED = /\b(act now|100% free|risk[- ]free|click here|limited time|no obligation|winner|congratulations|earn \$|make money|urgent|dear (sir|madam|friend))\b/i;
 
 /** Model-free gate before any outreach leaves: returns a list of problems (empty = ok). */
-export function preSendCheck(subject: string, body: string, senderDomain: string) {
+export function preSendCheck(subject: string, body: string, senderDomain: string, promise = "") {
   const problems: string[] = [];
   if (!subject.trim()) problems.push("empty subject");
   if (subject.length > 90) problems.push("subject longer than 90 characters");
@@ -113,6 +113,8 @@ export function preSendCheck(subject: string, body: string, senderDomain: string
   if (/\{\{[^}]*\}\}|\[[A-Z][A-Za-z _]{2,}\]|\{[A-Za-z_ ]{2,}\}|<[A-Z][A-Za-z ]{2,}>/.test(subject + body)) problems.push("unfilled merge tag/placeholder (e.g. {{name}} or [Company])");
   const m = (subject + " " + body).match(BANNED);
   if (m) problems.push(`spammy phrase "${m[0]}"`);
+  // a guarantee is a promise of the company: only one the Chairman wrote down may be mailed
+  if (/\bguarantee/i.test(subject + " " + body) && !/guarant|gar[ae]nt/i.test(promise)) problems.push("guarantee that is not in the company profile");
   const words = body.trim().split(/\s+/).length;
   if (words > 180) problems.push(`too long (${words} words; keep under 180)`);
   const links = body.match(/https?:\/\/[^\s)>"']+/gi) ?? [];
