@@ -1,0 +1,94 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/client";
+
+type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; waiting: number; queuedAt: string | null; startAt: string | null };
+
+/** Shows the hand-over chain of the sales work and switches it on or off. */
+export default function FlowCard({ projectId, canManage, version }: { projectId: string; canManage: boolean; version: number }) {
+  const [f, setF] = useState<Flow | null>(null);
+  const [error, setError] = useState("");
+  const [time, setTime] = useState(""); // only what the Chairman typed
+  const [saved, setSaved] = useState(false);
+  const load = useCallback(() => api<Flow>(`/api/projects/${projectId}/flow`).then(setF).catch(() => {}), [projectId]);
+  useEffect(() => {
+    void load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [load, version]);
+  // only for projects that do sales work
+  if (!f || (!f.hunt && !f.mail)) return null;
+
+  const current = f.startAt ? new Date(f.startAt).toTimeString().slice(0, 5) : "";
+  const save = (body: { on?: boolean; startAt?: string }) =>
+    api<Flow>(`/api/projects/${projectId}/flow`, "PATCH", body)
+      .then((x) => {
+        setF(x);
+        setError("");
+        if (body.startAt) {
+          setTime("");
+          setSaved(true);
+        }
+      })
+      .catch((x) => setError(x instanceof Error ? x.message : "Could not save"));
+  function setStart(e: React.FormEvent) {
+    e.preventDefault();
+    const [h, m] = (time || current).split(":").map(Number);
+    const at = new Date();
+    at.setHours(h, m, 0, 0);
+    void save({ startAt: at.toISOString() });
+  }
+
+  const steps = [
+    { name: "Find leads", note: "once a day or as set", ok: f.hunt },
+    { name: "Check email", note: "at once, free", ok: true },
+    { name: "Write and send", note: f.on ? "starts when finding ends" : "waits for its own time", ok: f.mail && f.email },
+    { name: "Answer replies", note: "checks mail free, AI only if new", ok: f.replies },
+  ];
+
+  return (
+    <section className="rounded-lg border border-line">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">Sales flow</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={f.on}
+            disabled={!canManage}
+            onChange={(e) => void save({ on: e.target.checked })}
+          />
+          Hand over automatically
+        </label>
+      </div>
+      <ol className="mt-3 flex flex-wrap items-stretch gap-2">
+        {steps.map((s, i) => (
+          <li key={s.name} className="flex items-center gap-2">
+            <div className="rounded-lg border border-line px-3 py-2">
+              <p className="text-sm font-medium"><span aria-hidden className={s.ok ? "text-emerald-600" : "text-amber-600"}>● </span>{s.name}</p>
+              <p className="text-xs text-zinc-500">{s.ok ? s.note : "off or not set up"}</p>
+            </div>
+            {i < steps.length - 1 && <span aria-hidden className="text-zinc-500">→</span>}
+          </li>
+        ))}
+      </ol>
+      {f.hunt && canManage && (
+        <form onSubmit={setStart} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex items-center gap-2">
+            Start every day at
+            <input type="time" required value={time || current} onChange={(e) => { setTime(e.target.value); setSaved(false); }} className="rounded-lg border border-line px-2 py-1" />
+          </label>
+          <button className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">Save time</button>
+          <span className="text-xs text-zinc-500">{saved ? "Saved." : "Your computer's time. The other steps follow by themselves."}</span>
+        </form>
+      )}
+      <div className="mt-3 space-y-1 text-xs">
+        <p className="text-zinc-500">{f.waiting} checked lead{f.waiting === 1 ? "" : "s"} not written to yet.{f.queuedAt && ` Mail team queued for ${new Date(f.queuedAt).toLocaleString()}.`}</p>
+        {!f.mail && <p className="text-amber-600">The proposals job is off, so nothing is mailed. Switch it on below.</p>}
+        {!f.email && <p className="text-amber-600">Email sending is not set up (Settings → Connections).</p>}
+        {!f.autoMode && <p className="text-amber-600">Auto mode is off: each email waits for your approval, and is not sent if you do not answer within 2 hours. For a fully hands-free flow, switch Auto mode on.</p>}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-500">{error}</p>}
+    </section>
+  );
+}

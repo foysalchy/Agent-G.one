@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  memberships  Member[]
+}
+
+model Workspace {
+  id        String    @id @default(cuid())
+  name      String
+  createdAt DateTime  @default(now())
+  members   Member[]
+  projects  Project[]
+  // prepaid credit the owner loaded (USD) and the estimated spend at that moment, to show an estimated balance
+  creditUsd      Float @default(0)
+  creditBaseline Float @default(0)
+  // Encrypted JSON: AI provider keys (Claude, OpenAI, DeepSeek, Gemini), default model, image provider
+  secrets        String @default("")
+}
+
+// role: OWNER | ADMIN | MEMBER | VIEWER
+model Member {
+  id          String    @id @default(cuid())
+  role        String    @default("MEMBER")
+  userId      String
+  workspaceId String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+}
+
+model Project {
+  id          String    @id @default(cuid())
+  name        String
+  description String    @default("")
+  workspaceId String
+  // When true, agents decide and execute critical actions without asking; every one is logged.
+  autoMode        Boolean @default(false)
+  // When true, agents may call meetings to reach decisions.
+  meetingsEnabled Boolean @default(false)
+  browserEnabled  Boolean @default(false)
+  // max tokens one run may use; 0 = no limit
+  runTokenLimit   Int     @default(0)
+  // Google clicks per day the Chairman is aiming for; 0 = not set
+  dailyClickTarget Int    @default(0)
+  // JSON company profile given to every agent
+  company          String @default("")
+  // which ready-made type it was created from
+  template         String @default("")
+  // Encrypted JSON: GitHub token/repo, SMTP/IMAP credentials, Places API key, outreach settings.
+  secrets         String  @default("")
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agents      Agent[]
+  runs        Run[]
+  messages    Message[]
+  meetings    Meeting[]
+  approvals   Approval[]
+  leads       Lead[]
+  emails      EmailLog[]
+  schedules   Schedule[]
+  humanTasks  HumanTask[]
+}
+
+// Hierarchy: parentId points to the manager agent (CEO has null parent).
+model Agent {
+  id           String   @id @default(cuid())
+  projectId    String
+  parentId     String?
+  name         String
+  role         String
+  systemPrompt String
+  model        String   @default("claude-sonnet-5-5")
+  // human first name shown in the UI and used by the agent (e.g. Alex); role/name stay as the job title
+  persona      String   @default("")
+  usage        AgentUsage[]
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent       Agent?   @relation("Hierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children     Agent[]  @relation("Hierarchy")
+  events       Event[]
+}
+
+// status: RUNNING | COMPLETED | FAILED | CANCELLED
+model Run {
+  id         String    @id @default(cuid())
+  projectId  String
+  goal       String
+  status     String    @default("RUNNING")
+  result     String?
+  tokensIn   Int       @default(0)
+  tokensOut  Int       @default(0)
+  costUsd    Float     @default(0)
+  // MANUAL | CHAT | SCHEDULE
+  source     String    @default("MANUAL")
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  events     Event[]
+}
+
+// type: START | THINK | DELEGATE | TOOL | REPORT | DONE | ERROR
+model Event {
+  id        String   @id @default(cuid())
+  runId     String
+  agentId   String?
+  type      String
+  content   String
+  createdAt DateTime @default(now())
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([runId, createdAt])
+}
+
+// Team chat (meetingId null) and meeting transcripts (meetingId set).
+// authorType: CHAIRMAN | AGENT | SYSTEM
+model Message {
+  id         String   @id @default(cuid())
+  projectId  String
+  meetingId  String?
+  authorType String
+  authorName String
+  agentId    String?
+  content    String
+  // JSON array of project-folder paths (images/files shared in chat or a meeting)
+  attachments String  @default("")
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  meeting    Meeting? @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, meetingId, createdAt])
+}
+
+// status: OPEN | DECIDED
+model Meeting {
+  id         String    @id @default(cuid())
+  projectId  String
+  runId      String?
+  topic      String
+  convener   String
+  status     String    @default("OPEN")
+  decision   String?
+  // true = started by the Chairman (live, conversational); participants = JSON array of agent ids
+  live       Boolean   @default(false)
+  participants String   @default("[]")
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages   Message[]
+}
+
+// status: PENDING | APPROVED | REJECTED | AUTO_APPROVED
+model Approval {
+  id        String    @id @default(cuid())
+  projectId String
+  runId     String
+  agentName String
+  action    String
+  details   String
+  status    String    @default("PENDING")
+  decidedBy String?
+  createdAt DateTime  @default(now())
+  decidedAt DateTime?
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+// status: NEW | CONTACTED | REPLIED | WON | LOST | DO_NOT_CONTACT
+model Lead {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  source    String   @default("")
+  website   String   @default("")
+  email     String   @default("")
+  phone     String   @default("")
+  address   String   @default("")
+  rating    Float?
+  reviews   Int?
+  status    String   @default("NEW")
+  // e.g. "no website", "broken website", "outdated website"
+  opportunity String @default("")
+  // decision maker found on the company's own pages
+  contactName  String @default("")
+  contactTitle String @default("")
+  // verified | risky | guess | invalid | unchecked
+  emailStatus  String @default("unchecked")
+  // the ONE agent that owns this conversation; nobody else may email this lead
+  ownerAgent   String @default("")
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  emails    EmailLog[]
+
+  @@index([projectId, status])
+}
+
+// direction: OUT | IN
+model EmailLog {
+  id        String   @id @default(cuid())
+  projectId String
+  leadId    String?
+  direction String
+  agentName String   @default("")
+  address   String
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, direction, createdAt])
+}
+
+// Recurring unattended runs: the company works on its own while the server is up.
+model Schedule {
+  id              String    @id @default(cuid())
+  projectId       String
+  name            String
+  goal            String
+  intervalMinutes Int
+  enabled         Boolean   @default(true)
+  // stop scheduling new runs once the project used this many tokens in the last 24h
+  dailyTokenCap   Int       @default(400000)
+  lastRunAt       DateTime?
+  nextRunAt       DateTime
+  lastNote        String    @default("")
+  createdAt       DateTime  @default(now())
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// Tokens used by one agent in one run (for per-person credit tracking).
+model AgentUsage {
+  id        String @id @default(cuid())
+  runId     String
+  agentId   String
+  tokensIn  Int    @default(0)
+  tokensOut Int    @default(0)
+  // estimated cost in USD at the model price when the tokens were used
+  cost      Float  @default(0)
+  agent     Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, agentId])
+  @@index([agentId])
+}
+
+// Work the agents cannot do themselves, left for a person.
+model HumanTask {
+  id        String    @id @default(cuid())
+  projectId String
+  title     String
+  details   String    @default("")
+  // HIGH | NORMAL | LOW
+  priority  String    @default("NORMAL")
+  // OPEN | DONE
+  status    String    @default("OPEN")
+  by        String    @default("")
+  runId     String?
+  // TASK | MEETING
+  kind      String    @default("TASK")
+  leadId    String?
+  createdAt DateTime  @default(now())
+  doneAt    DateTime?
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}

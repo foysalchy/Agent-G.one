@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+workspace/
+
+# the database holds accounts and encrypted passwords: never upload it
+/prisma/*.db
+/prisma/*.db-*
+/aigentg-data.tar.gz
+.claude/settings.local.json

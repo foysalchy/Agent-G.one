@@ -1,26 +1,243 @@
 @import "tailwindcss";
 
+/* AigentG design system: clean and minimal. Deep navy by default, light on request, one blue accent. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]) *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #0a111f;
+  --surface: #101a2d;
+  --sidebar: #0c1425;
+  --foreground: #e6ecf6;
+  --border: #1e2b44;
+  --accent: #2f7bf5;
+  --accent-hover: #4a8ffb;
+  --accent-soft: #142a50;
+  --shadow: none;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f6f8fb;
+  --surface: #ffffff;
+  --sidebar: #ffffff;
+  --foreground: #131a29;
+  --border: #e3e8f1;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e8f0ff;
+  --shadow: 0 1px 2px rgb(20 35 70 / 0.05);
+}
+
+/* pale status colours become deep tints on navy */
+:root:not([data-theme="light"]) {
+  --color-emerald-50: #0c2a27;
+  --color-emerald-100: #0f3530;
+  --color-emerald-700: #5fe0b4;
+  --color-emerald-800: #7ee7c2;
+  --color-amber-50: #2c2314;
+  --color-amber-100: #382b14;
+  --color-amber-800: #f7cd79;
+  --color-red-50: #301722;
+  --color-red-100: #3d1b28;
+  --color-red-700: #fb9aa8;
+  --color-red-800: #fcb0bb;
+  --color-blue-100: #132c55;
+  --color-blue-800: #9cc3ff;
+  --color-purple-100: #2a1f4e;
+  --color-purple-800: #c9b5ff;
+  --color-sky-100: #0e2f45;
+  --color-sky-800: #8fd6ff;
+  --color-orange-50: #2e2016;
+}
+:root:not([data-theme="light"]) .bg-white:not(iframe):not([data-paper]) {
+  background-color: var(--surface);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar);
+  --color-line: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-geist-sans), "Segoe UI", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* cool blue-grey neutrals everywhere the app says "zinc" */
+@theme {
+  --color-zinc-50: #f5f7fb;
+  --color-zinc-100: #edf1f7;
+  --color-zinc-200: #dfe5ef;
+  --color-zinc-300: #c7d0e0;
+  --color-zinc-400: #93a1bb;
+  --color-zinc-500: #7486a5;
+  --color-zinc-600: #4d5d7a;
+  --color-zinc-700: #2c3b58;
+  --color-zinc-800: #1b2840;
+  --color-zinc-900: #111b2f;
+  --color-zinc-950: #0a111f;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), "Segoe UI", system-ui, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* cards */
+section {
+  background-color: var(--surface);
+  box-shadow: var(--shadow);
+}
+section[class*="rounded-lg"] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 1.25rem;
+}
+
+/* buttons */
+button, a {
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button[class~="bg-zinc-900"],
+a[class~="bg-zinc-900"] {
+  background-color: var(--accent) !important;
+  color: #fff !important;
+  border-radius: 0.5rem;
+}
+button[class~="bg-zinc-900"]:hover:not(:disabled),
+a[class~="bg-zinc-900"]:hover {
+  background-color: var(--accent-hover) !important;
+}
+
+/* form fields */
+input, textarea, select {
+  outline: none;
+}
+input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+input:focus, textarea:focus, select:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* agent tree: thin connectors in each department's colour */
+.tree-row {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 22px;
+  position: relative;
+}
+.tree-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 22px;
+  border-left: 2px solid var(--stem, var(--border));
+}
+.tree-row > li {
+  position: relative;
+  padding: 22px 7px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tree-row > li::before,
+.tree-row > li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 22px;
+  border-top: 2px solid var(--branch, var(--border));
+}
+.tree-row > li::before {
+  left: 0;
+}
+.tree-row > li::after {
+  right: 0;
+  border-left: 2px solid var(--branch, var(--border));
+}
+.tree-row > li:first-child::before,
+.tree-row > li:last-child::after {
+  border-top-color: transparent;
+}
+.tree-list {
+  margin-left: 14px;
+  padding-top: 10px;
+}
+.tree-list > li {
+  position: relative;
+  padding: 0 0 10px 18px;
+}
+.tree-list > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -10px;
+  bottom: 0;
+  border-left: 2px solid var(--branch, var(--border));
+}
+.tree-list > li:last-child::before {
+  bottom: auto;
+  height: 38px;
+}
+.tree-list > li::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 28px;
+  width: 18px;
+  border-top: 2px solid var(--branch, var(--border));
+}
+.dot-grid {
+  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 9%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
 }
