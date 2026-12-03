@@ -1,8 +1,9 @@
-import nodemailer from "nodemailer";
+import crypto from "node:crypto";
+import nodemailer, { type SendMailOptions } from "nodemailer";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { db } from "./db";
-import { getSecrets } from "./secrets";
+import { getSecrets, type Secrets } from "./secrets";
 import { cleanEmail, preSendCheck } from "./prospect";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -76,16 +77,39 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
     secure: cfg.smtp.port === 465,
     auth: { user: cfg.smtp.user, pass: cfg.smtp.pass },
   });
-  await transport.sendMail({
+  const message = {
+    messageId: `<${crypto.randomUUID()}@${senderDomain || "localhost"}>`,
+    date: new Date(),
     from: `"${cfg.fromName.replace(/"/g, "")}" <${cfg.fromEmail}>`,
     to,
     subject: subject.slice(0, 200),
     text,
     headers: { "List-Unsubscribe": `<mailto:${cfg.fromEmail}?subject=STOP>` },
-  });
+  };
+  await transport.sendMail(message);
+  // the mail is out: failing to file a copy must not look like a failed send (it would be sent again)
+  await keepSentCopy(cfg, message).catch((e) => console.error("could not save a copy to the Sent folder:", e instanceof Error ? e.message : e));
   await db.emailLog.create({ data: { projectId, leadId: lead.id, direction: "OUT", agentName, address: to, subject, body: text } });
   await db.lead.update({ where: { id: lead.id }, data: { ownerAgent: lead.ownerAgent || agentName, ...(lead.status === "NEW" ? { status: "CONTACTED" } : {}) } });
   return `Email sent to ${to} (lead owner: ${lead.ownerAgent || agentName})`;
+}
+
+/** Sending over SMTP leaves nothing in the mailbox, so the same message is filed in its Sent folder. */
+async function keepSentCopy(cfg: NonNullable<Secrets["email"]>, message: SendMailOptions) {
+  // Gmail and Microsoft file a copy by themselves
+  if (!cfg.imap || /gmail|google|office365|outlook/i.test(cfg.smtp.host)) return;
+  const built = (await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail(message)) as unknown as { message: Buffer };
+  const client = new ImapFlow({ host: cfg.imap.host, port: cfg.imap.port, secure: cfg.imap.port === 993, auth: { user: cfg.imap.user, pass: cfg.imap.pass }, logger: false, connectionTimeout: 15_000, socketTimeout: 30_000 });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    const boxes = await client.list();
+    const sent = boxes.find((b) => b.specialUse === "\\Sent") ?? boxes.find((b) => /(^|[./])sent( items| messages)?$/i.test(b.path));
+    if (!sent) throw new Error("no Sent folder found");
+    await client.append(sent.path, built.message, ["\\Seen"]);
+  } finally {
+    await client.logout().catch(() => {});
+  }
 }
 
 /** Looks at the unread mail without opening or marking any of it. null = could not tell. */
