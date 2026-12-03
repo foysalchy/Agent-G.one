@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 
@@ -8,6 +8,11 @@ const secret = () => new TextEncoder().encode(process.env.AUTH_SECRET ?? "");
 
 export const hashPassword = (pw: string) => bcrypt.hash(pw, 10);
 export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
+
+async function overHttps() {
+  const proto = (await headers()).get("x-forwarded-proto");
+  return proto ? proto.split(",")[0].trim() === "https" : process.env.NODE_ENV === "production";
+}
 
 export async function createSession(userId: string) {
   const token = await new SignJWT({ uid: userId })
@@ -18,7 +23,8 @@ export async function createSession(userId: string) {
   store.set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    // follows how the visitor actually reached us; a web server in front says so in this header
+    secure: await overHttps(),
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });

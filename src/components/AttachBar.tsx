@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { withBase } from "@/lib/basePath";
 
 const IMG = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -8,7 +9,7 @@ async function upload(projectId: string, files: File[], folder: "assets" | "scre
   const fd = new FormData();
   files.forEach((f) => fd.append("file", f));
   fd.append("folder", folder);
-  const res = await fetch(`/api/projects/${projectId}/upload`, { method: "POST", body: fd });
+  const res = await fetch(withBase(`/api/projects/${projectId}/upload`), { method: "POST", body: fd });
   const j = await res.json();
   if (!res.ok) throw new Error(j.error ?? "Upload failed");
   return (j.saved as { path: string }[]).map((s) => s.path);
@@ -108,7 +109,7 @@ export default function AttachBar({ projectId, items, onChange, disabled }: { pr
             <li key={p} className="flex items-center gap-1 rounded-md border border-zinc-300 bg-white py-0.5 pl-0.5 pr-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
               {IMG.test(p) ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`} alt="" className="h-8 w-8 rounded object-cover" />
+                <img src={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`)} alt="" className="h-8 w-8 rounded object-cover" />
               ) : (
                 <span className="px-1.5" aria-hidden>▤</span>
               )}

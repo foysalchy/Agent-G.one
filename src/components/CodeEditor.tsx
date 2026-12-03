@@ -12,6 +12,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { php } from "@codemirror/lang-php";
 import { api } from "@/lib/client";
+import { withBase } from "@/lib/basePath";
 
 const CodeMirror = dynamic(() => import("@uiw/react-codemirror"), { ssr: false, loading: () => <p className="p-4 text-sm text-zinc-500">Loading editor…</p> });
 
@@ -312,15 +313,15 @@ export default function CodeEditor({ projectId, canEdit }: { projectId: string; 
               {cur.binary ? (
                 VID.test(cur.path) ? (
                   <div className="flex max-h-[70vh] items-center justify-center overflow-auto bg-black p-2">
-                    <video src={`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`} controls className="max-h-[62vh] max-w-full" />
+                    <video src={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`)} controls className="max-h-[62vh] max-w-full" />
                   </div>
                 ) : IMG.test(cur.path) ? (
                   <div className="flex max-h-[70vh] items-center justify-center overflow-auto bg-zinc-100 p-4 dark:bg-zinc-900">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`} alt={cur.path} className="max-h-[60vh] max-w-full" />
+                    <img src={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`)} alt={cur.path} className="max-h-[60vh] max-w-full" />
                   </div>
                 ) : (
-                  <p className="p-6 text-sm text-zinc-500">This is a binary file and cannot be edited here. <a className="underline" href={`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`}>Download it</a>.</p>
+                  <p className="p-6 text-sm text-zinc-500">This is a binary file and cannot be edited here. <a className="underline" href={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(cur.path)}`)}>Download it</a>.</p>
                 )
               ) : (
                 <div className={preview ? "grid lg:grid-cols-2" : ""}>

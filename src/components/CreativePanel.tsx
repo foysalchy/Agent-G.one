@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { withBase } from "@/lib/basePath";
 
 type Item = { path: string; kind: "image" | "video" | "file"; size: number; mtime: number };
 type Data = { references: Item[]; products: Item[]; outputs: Item[]; guide: { exists: boolean; mtime?: number; text?: string } };
@@ -33,7 +34,7 @@ function Drop({ projectId, folder, label, onDone }: { projectId: string; folder:
     arr.forEach((f) => fd.append("file", f));
     fd.append("folder", folder);
     try {
-      const r = await fetch(`/api/projects/${projectId}/upload`, { method: "POST", body: fd });
+      const r = await fetch(withBase(`/api/projects/${projectId}/upload`), { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Upload failed");
       setMsg(`Saved ${j.saved.length} file(s)${j.failed?.length ? `. Skipped: ${j.failed.join("; ")}` : ""}`);
@@ -78,7 +79,7 @@ export default function CreativePanel({ projectId, canEdit }: { projectId: strin
     return () => clearInterval(t);
   }, [load]);
 
-  const src = (p: string) => `/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`;
+  const src = (p: string) => withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`);
 
   async function start(body: Record<string, unknown>, label: string) {
     setBusy(true);

@@ -5,6 +5,21 @@
 - (Ichchamoto) ekta domain ba subdomain, jemon `agent.apnardomain.com`. Na thakle IP theke free address hoy.
 - GitHub repository: code oikhane thakbe
 
+## Server-e age theke website thakle (nginx / Apache), domain chara
+Script nije bujhe nibe, ar app ta `http://SERVER_IP/agent` address-e bosabe. Onno website, firewall ar server-er Node-e hat dey na.
+App thake `/opt/aigentg`-e. **`/var/www/html`-er bhitore app rakhben na**, noile `.env` o database bairer keu namate pare.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/foysalchy/Agent-G.one/main/deploy/vps-setup.sh
+```
+
+```bash
+sudo bash vps-setup.sh
+```
+
+Proshno gulo: repository (Enter), path (`/agent`, Enter).
+Savdhan: IP diye `http` mane password ar API key encryption chara jay. Mic, voice ar screen share `http`-te kaj kore na.
+
 ## Dhap 1: Code GitHub-e tulun (PC theke, ekbar)
 
 Repository ta **Private** kore nin: GitHub -> repository -> Settings -> Danger Zone -> Change visibility.

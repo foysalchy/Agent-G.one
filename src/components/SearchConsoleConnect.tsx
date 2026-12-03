@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { withBase } from "@/lib/basePath";
 
 type Google = { clientId: string; hasSecret: boolean; connected: boolean; email: string; services: string[]; granted: string[]; allowAutoSend: boolean } | null;
 
@@ -30,8 +31,7 @@ export default function SearchConsoleConnect({ projectId, canManage }: { project
     try {
       await api(`/api/projects/${projectId}/integrations`, "PATCH", { google: { clientId, clientSecret, services: [...new Set([...(g?.services ?? []), SVC])], allowAutoSend: g?.allowAutoSend ?? false } });
       // a real page load on purpose: this API route redirects to Google
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign(`/api/projects/${projectId}/google/connect`);
+      window.location.assign(withBase(`/api/projects/${projectId}/google/connect`));
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Failed" });
       setBusy(false);

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { AgentLite, AgentStatus } from "./OrgChart";
+import { withBase } from "@/lib/basePath";
 
 export type Ev = { id: string; agentId: string | null; type: string; content: string; createdAt: string };
 
@@ -44,7 +45,7 @@ function Window({ screen, big, live, runId }: { screen: Screen | undefined; big?
         </div>
         <div className="flex-1 overflow-auto">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/runs/${runId}/shot?name=${encodeURIComponent(screen.file)}`} alt="Browser screenshot" className="w-full" />
+          <img src={withBase(`/api/runs/${runId}/shot?name=${encodeURIComponent(screen.file)}`)} alt="Browser screenshot" className="w-full" />
           {big && screen.errors.length > 0 && <ul className="space-y-1 p-2 text-[11px] text-red-700">{screen.errors.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         </div>
       </div>

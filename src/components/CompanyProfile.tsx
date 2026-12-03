@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import type { Company } from "@/lib/company";
+import { withBase } from "@/lib/basePath";
 
 const input = "w-full rounded-lg border border-line px-3.5 py-2.5 text-sm";
 
@@ -45,7 +46,7 @@ export default function CompanyProfile({ projectId, canEdit }: { projectId: stri
     setMsg(null);
     const form = new FormData();
     for (const f of Array.from(list)) form.append("file", f);
-    const res = await fetch(`/api/projects/${projectId}/upload`, { method: "POST", body: form });
+    const res = await fetch(withBase(`/api/projects/${projectId}/upload`), { method: "POST", body: form });
     const data = await res.json().catch(() => ({}));
     setMsg(res.ok ? { ok: true, text: `Uploaded ${data.saved.length} file(s) to assets/.${data.failed?.length ? ` Not accepted: ${data.failed.join("; ")}` : ""}` } : { ok: false, text: data.error ?? "Upload failed" });
   }

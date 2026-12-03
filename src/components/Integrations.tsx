@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { withBase } from "@/lib/basePath";
 
 type View = {
   github: { repo: string; branch: string; hasToken: boolean } | null;
@@ -98,7 +99,7 @@ export default function Integrations({ projectId }: { projectId: string }) {
               <div className="flex flex-wrap items-center gap-2">
                 <button className={btn}>Save Google settings</button>
                 {v.google && (
-                  <a href={"/api/projects/" + projectId + "/google/connect"} className="rounded-md border border-[var(--accent)] px-3 py-2 text-sm font-medium text-[var(--accent)]">
+                  <a href={withBase("/api/projects/" + projectId + "/google/connect")} className="rounded-md border border-[var(--accent)] px-3 py-2 text-sm font-medium text-[var(--accent)]">
                     {v.google.connected ? "Reconnect Google" : "Connect Google account"}
                   </a>
                 )}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { withBase } from "@/lib/basePath";
 
 type Report = { folder: string; date: string; clicks: number | null; clicksPerDay: number | null; impressions: number | null };
 type Info = { history: Report[]; target: number; queued: boolean; lastRun: { id: string; status: string; result: string | null } | null };
@@ -31,7 +32,7 @@ export default function SearchConsoleUpload({ projectId, canEdit, onStarted, onT
     setError("");
     setCycle(null);
     try {
-      const res = await fetch(url, { method: "POST", body: form });
+      const res = await fetch(withBase(url), { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? `Upload failed (${res.status})`);
       setCycle(data.cycle as Cycle);

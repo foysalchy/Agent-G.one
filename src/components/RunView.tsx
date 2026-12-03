@@ -8,6 +8,7 @@ import OrgChart, { type AgentLite, type AgentStatus } from "./OrgChart";
 import { PendingApprovals } from "./ProjectSettings";
 import ScreenShare from "./ScreenShare";
 import TeamChat from "./TeamChat";
+import { withBase } from "@/lib/basePath";
 
 function safe(s: string): { path?: string; url?: string; page?: string } | null {
   try {
@@ -59,7 +60,7 @@ export default function RunView({ runId, projectId, canEdit, canManage }: { runI
         setRun(d.run);
         setFiles(d.files);
         if (d.run.status !== "RUNNING") return;
-        es = new EventSource(`/api/runs/${runId}/stream`);
+        es = new EventSource(withBase(`/api/runs/${runId}/stream`));
         es.addEventListener("event", (m) => {
           const e = JSON.parse((m as MessageEvent).data) as Ev;
           setEvents((cur) => (cur.some((x) => x.id === e.id) ? cur : [...cur, e]));
@@ -195,7 +196,7 @@ export default function RunView({ runId, projectId, canEdit, canManage }: { runI
             </section>
 
             <aside>
-              <div className="mb-3 flex items-center justify-between"><h2 className="font-medium">Project files</h2><a href={`/api/projects/${projectId}/download`} className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs">Download .zip</a></div>
+              <div className="mb-3 flex items-center justify-between"><h2 className="font-medium">Project files</h2><a href={withBase(`/api/projects/${projectId}/download`)} className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs">Download .zip</a></div>
               {files.length === 0 ? (
                 <p className="text-sm text-zinc-500">No files yet.</p>
               ) : (

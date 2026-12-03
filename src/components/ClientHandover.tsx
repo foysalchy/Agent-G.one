@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { withBase } from "@/lib/basePath";
 
 const input = "w-full rounded-lg border border-line px-3.5 py-2.5 text-sm";
 
@@ -21,7 +22,7 @@ export default function ClientHandover({ projectId, client = "", leadId, taskId,
     if (leadId) form.set("leadId", leadId);
     if (taskId) form.set("taskId", taskId);
     try {
-      const res = await fetch(`/api/projects/${projectId}/client-project`, { method: "POST", body: form });
+      const res = await fetch(withBase(`/api/projects/${projectId}/client-project`), { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`);
       setResult(data as Result);

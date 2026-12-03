@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import AttachBar from "./AttachBar";
+import { withBase } from "@/lib/basePath";
 
 type Recognition = { lang: string; continuous: boolean; interimResults: boolean; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null; start(): void; stop(): void };
 
@@ -183,7 +184,7 @@ export default function TeamChat({ projectId, canEdit, compact = false }: { proj
               <div className="whitespace-pre-wrap break-words">{m.content}</div>
               {parseAtt(m.attachments).map((p) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                /\.(png|jpe?g|gif|webp)$/i.test(p) ? <img key={p} src={`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`} alt="Attachment" className="mt-2 max-h-48 rounded-md" /> : <a key={p} href={`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`} target="_blank" className="mt-2 block text-xs underline">{p.split("/").pop()}</a>
+                /\.(png|jpe?g|gif|webp)$/i.test(p) ? <img key={p} src={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`)} alt="Attachment" className="mt-2 max-h-48 rounded-md" /> : <a key={p} href={withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`)} target="_blank" className="mt-2 block text-xs underline">{p.split("/").pop()}</a>
               ))}
             </div>
           </div>

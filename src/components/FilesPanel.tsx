@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { withBase } from "@/lib/basePath";
 
 const IMG = /\.(png|jpe?g|gif|webp|svg|ico)$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|docx|xlsx|woff2?|ttf|otf)$/i;
@@ -12,7 +13,7 @@ export default function FilesPanel({ projectId, files, canEdit, onChanged, onOpe
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
-  const src = (p: string) => `/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`;
+  const src = (p: string) => withBase(`/api/projects/${projectId}/asset?path=${encodeURIComponent(p)}`);
 
   async function upload(list: FileList | File[]) {
     const arr = Array.from(list);
@@ -23,7 +24,7 @@ export default function FilesPanel({ projectId, files, canEdit, onChanged, onOpe
     const fd = new FormData();
     arr.forEach((f) => fd.append("file", f));
     try {
-      const res = await fetch(`/api/projects/${projectId}/upload`, { method: "POST", body: fd });
+      const res = await fetch(withBase(`/api/projects/${projectId}/upload`), { method: "POST", body: fd });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? "Upload failed");
       setMsg(`Uploaded ${j.saved.length} file${j.saved.length > 1 ? "s" : ""} to assets/${j.failed?.length ? `. Skipped: ${j.failed.join("; ")}` : ""}`);
@@ -91,7 +92,7 @@ export default function FilesPanel({ projectId, files, canEdit, onChanged, onOpe
       <section className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="font-medium">Team output <span className="text-xs font-normal text-zinc-500">({output.length} files, shared by all runs)</span></h2>
-          <a href={`/api/projects/${projectId}/download`} className="rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">Download .zip</a>
+          <a href={withBase(`/api/projects/${projectId}/download`)} className="rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">Download .zip</a>
         </div>
         {output.length === 0 ? (
           <p className="text-sm text-zinc-500">No files yet. Start a build and the team will save its work here.</p>

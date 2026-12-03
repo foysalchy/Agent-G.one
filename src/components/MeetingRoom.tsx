@@ -6,6 +6,7 @@ import { api } from "@/lib/client";
 import { useVoice } from "@/hooks/useVoice";
 import Avatar from "./Avatar";
 import AttachBar from "./AttachBar";
+import { withBase } from "@/lib/basePath";
 
 type Msg = { id: string; authorType: string; authorName: string; agentId: string | null; content: string; attachments: string; createdAt: string };
 type Meeting = { id: string; projectId: string; runId: string | null; topic: string; convener: string; status: string; decision: string | null; live: boolean };
@@ -149,9 +150,9 @@ export default function MeetingRoom({ meetingId, canEdit }: { meetingId: string;
                         {files.map((f) =>
                           IMG.test(f) ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img key={f} src={`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(f)}`} alt="Shared screen" onClick={() => setZoom(f)} className="max-h-48 cursor-zoom-in rounded-md border border-zinc-300 dark:border-zinc-700" />
+                            <img key={f} src={withBase(`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(f)}`)} alt="Shared screen" onClick={() => setZoom(f)} className="max-h-48 cursor-zoom-in rounded-md border border-zinc-300 dark:border-zinc-700" />
                           ) : (
-                            <a key={f} href={`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(f)}`} target="_blank" className="rounded border border-zinc-300 px-2 py-1 text-xs underline">{f.split("/").pop()}</a>
+                            <a key={f} href={withBase(`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(f)}`)} target="_blank" className="rounded border border-zinc-300 px-2 py-1 text-xs underline">{f.split("/").pop()}</a>
                           ),
                         )}
                       </div>
@@ -208,7 +209,7 @@ export default function MeetingRoom({ meetingId, canEdit }: { meetingId: string;
       {zoom && m && (
         <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(null)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(zoom)}`} alt="Shared screen" className="max-h-full max-w-full rounded-lg" />
+          <img src={withBase(`/api/projects/${m.projectId}/asset?path=${encodeURIComponent(zoom)}`)} alt="Shared screen" className="max-h-full max-w-full rounded-lg" />
         </div>
       )}
     </main>
