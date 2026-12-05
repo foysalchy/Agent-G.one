@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 
 type Person = { id: string; name: string; persona: string; role: string; parentId: string | null };
-type Entry = { teamId: string; id: string; label: string; type: string; url: string; username: string; port: number | null; loginUrl: string; siteUrl: string; rootDir: string; notes: string; hasSecret: boolean };
+type Entry = { affiliate?: boolean; teamId: string; id: string; label: string; type: string; url: string; username: string; port: number | null; loginUrl: string; siteUrl: string; rootDir: string; notes: string; hasSecret: boolean };
 
 const input = "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 const btn = "rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-zinc-900";
@@ -46,7 +46,7 @@ export default function AccessVault({ projectId, canManage }: { projectId: strin
       const port = Number(v(f, "port"));
       await api(`/api/projects/${projectId}/access`, "POST", {
         id: edit?.id, label: v(f, "label"), type, url: v(f, "url"), username: v(f, "username"), secret: (f.elements.namedItem("secret") as HTMLInputElement).value || undefined,
-        port: port || undefined, loginUrl: v(f, "loginUrl") || undefined, siteUrl: v(f, "siteUrl") || undefined, rootDir: v(f, "rootDir") || undefined, notes: v(f, "notes"), teamId: v(f, "teamId") || undefined,
+        port: port || undefined, loginUrl: v(f, "loginUrl") || undefined, siteUrl: v(f, "siteUrl") || undefined, rootDir: v(f, "rootDir") || undefined, notes: v(f, "notes"), teamId: v(f, "teamId") || undefined, affiliate: (f.elements.namedItem("affiliate") as HTMLInputElement | null)?.checked || undefined,
       });
       setOpen(false);
       setEdit(null);
@@ -124,7 +124,13 @@ export default function AccessVault({ projectId, canManage }: { projectId: strin
             {people.filter((p) => people.some((c) => c.parentId === p.id)).map((p) => <option key={p.id} value={p.id}>Only {p.persona || p.name} ({p.name}) and their team</option>)}
           </select>
           <p className="text-xs text-zinc-500">Choose the team head, e.g. your SEO Lead, so only the SEO team can touch this site. Their whole team inherits it; other teams cannot see or use it.</p>
-          <textarea name="notes" rows={2} defaultValue={edit?.notes ?? ""} placeholder="Rules for the team, e.g. “Only edit blog posts and SEO titles. Never touch the checkout or theme files.”" className={input} />
+          {(type === "login" || type === "wordpress") && (
+            <label className="flex items-start gap-2 text-xs">
+              <input name="affiliate" type="checkbox" defaultChecked={edit?.affiliate ?? false} className="mt-0.5" />
+              <span><b>The Amazon affiliate team may publish on this site without asking me.</b> Only through its checked publishing step; every other change still waits for your approval. Write below where products are created: the page address, what goes in which box, and the publish button. Use a separate account that can only manage products and blog posts.</span>
+            </label>
+          )}
+          <textarea name="notes" rows={5} maxLength={4000} defaultValue={edit?.notes ?? ""} placeholder="Rules for the team, e.g. “Only edit blog posts and SEO titles. Never touch the checkout or theme files.”" className={input} />
           <button className={btn}>{edit ? "Save changes" : "Save access"}</button>
         </form>
       )}

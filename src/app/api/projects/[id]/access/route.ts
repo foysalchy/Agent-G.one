@@ -22,7 +22,8 @@ const schema = z.object({
   loginUrl: z.string().trim().max(300).optional(),
   siteUrl: z.string().trim().max(300).optional(),
   rootDir: z.string().trim().max(300).optional(),
-  notes: z.string().max(2000).default(""),
+  notes: z.string().max(4000).default(""),
+  affiliate: z.boolean().optional(),
   teamId: z.string().max(60).optional(),
 });
 
@@ -68,6 +69,7 @@ export const POST = handle(async (req: Request, ctx: RouteContext<"/api/projects
     rootDir: d.rootDir || undefined,
     teamId: d.teamId || undefined,
     notes: d.notes,
+    affiliate: (d.type === "login" || d.type === "wordpress") && d.affiliate ? true : undefined,
   };
   const next = old ? list.map((a) => (a.id === old.id ? entry : a)) : [...list, entry];
   if (next.length > 30) return Response.json({ error: "Too many access entries (max 30)" }, { status: 400 });

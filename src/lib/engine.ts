@@ -25,7 +25,8 @@ import { renderDesign, renderVideo, saveOutputImage, videoFrames } from "./creat
 import { generateImage } from "./imagegen";
 import { cjSearch, csvLine, margin, MARGINS_HEADER, marketSearch, MARKETS, priceStats, type Market } from "./market";
 import { getAi } from "./aikeys";
-import { backupRemote, gscQuery, openServer, redact, siteSession, wpRequest } from "./access";
+import { backupRemote, gscQuery, openServer, redact, siteSession, wpRequest, type SiteStep } from "./access";
+import { affiliateList, amazonSearch, isAffiliate, publish, readInput, verify, DISCLOSURE } from "./affiliate";
 import * as shopify from "./shopify";
 import { campaignInsights, createCampaign, fbConfig, listCampaigns, setCampaignStatus, setDailyBudget } from "./fbads";
 
@@ -37,7 +38,7 @@ const MAX_DEPTH = 6;
 const MAX_PRICE_LOOKUPS = 24; // quota-limited price searches per run
 const MARGINS_CSV = "research/product-margins.csv";
 // who gets the price research tools
-const isPriceRole = (a: Agent) => /product research|sourcing|pricing|e-?commerce/i.test(`${a.name} ${a.role}`);
+const isPriceRole = (a: Agent) => !isAffiliate(a) && /product research|sourcing|pricing|e-?commerce/i.test(`${a.name} ${a.role}`);
 const WORKSPACE_ROOT = path.join(process.cwd(), "workspace");
 
 type Integrations = { shopify: boolean; shopifyAuto: boolean; github: boolean; serp: boolean; cj: boolean; pagespeed: boolean; smtp: boolean; imap: boolean; fbads: boolean; image: boolean; google: string[]; autoSend: boolean; access: { id: string; type: string; teamId?: string }[] };
@@ -301,6 +302,34 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
       input_schema: { type: "object", properties: {} },
     });
   const mine = ctx.integ.access.filter((a) => canUseAccess(ctx, agent, a.teamId));
+  if (isAffiliate(agent)) {
+    tools.push({ name: "affiliate_list", description: "Affiliate pages already sent to the shop: status, ASIN or article key, title, public address.", input_schema: { type: "object", properties: {} } });
+    if (ctx.integ.serp)
+      tools.push({ name: "amazon_search", description: "Search real Amazon.com listings (data API): ASIN, title, rating and review count. Only products found here can be published. Ratings are for choosing only, never to be written.", input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } });
+    if (ctx.browserEnabled && mine.some((x) => x.type === "login" || x.type === "wordpress"))
+      tools.push(
+        {
+          name: "affiliate_publish",
+          description: "Publish ONE affiliate product page (or buying-guide article) through the shop's admin. The system checks the text, builds the Amazon link with our tag, adds the disclosure, then runs your form steps. Write placeholders in fill values: {{title}}, {{body}} (your text + button + disclosure; one step MUST use it), {{link}} (the affiliate URL, for an external-link field), {{seo_title}}, {{meta}}. Inside body you may place {{button:ASIN}} where a buy button belongs. Selectors come from a site_login 'fields' step. The last steps click the publish button. A failed step stops everything.",
+          input_schema: {
+            type: "object",
+            properties: {
+              accessId: { type: "string" },
+              kind: { type: "string", enum: ["product", "article"] },
+              asins: { type: "array", items: { type: "string" }, description: "from amazon_search; exactly one for a product" },
+              title: { type: "string" },
+              body: { type: "string", description: "original useful text: who it suits, key specs from the maker, honest pros and cons. At least 80 words for a product, 300 for an article. No prices, ratings, reviews or testing claims." },
+              format: { type: "string", enum: ["html", "text"] },
+              seoTitle: { type: "string", description: "max 60 characters" },
+              metaDescription: { type: "string", description: "max 155 characters" },
+              steps: { type: "array", items: { type: "object", properties: { action: { type: "string", enum: ["goto", "click", "fill", "select", "check", "upload", "press", "read"] }, selector: { type: "string" }, value: { type: "string" } }, required: ["action"] } },
+            },
+            required: ["accessId", "kind", "asins", "title", "body", "steps"],
+          },
+        },
+        { name: "affiliate_verify", description: "After affiliate_publish: open the new PUBLIC page and confirm the affiliate link and disclosure are on it.", input_schema: { type: "object", properties: { accessId: { type: "string" }, key: { type: "string" }, url: { type: "string" } }, required: ["accessId", "key", "url"] } },
+      );
+  }
   if (mine.length) {
     const has = (...t: string[]) => mine.some((x) => t.includes(x.type));
     const id = { accessId: { type: "string", description: "id from list_access" } };
@@ -318,8 +347,8 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
     if (ctx.browserEnabled && has("login", "wordpress"))
       tools.push({
         name: "site_login",
-        description: "Open a real browser, log into the site's admin with the stored credentials (you never see them) and run steps: goto (path on the same site), click, fill, press, read (extracts text). Returns the page text and a screenshot. Needs approval. CAPTCHA/2FA cannot be bypassed.",
-        input_schema: { type: "object", properties: { ...id, reason: { type: "string" }, steps: { type: "array", items: { type: "object", properties: { action: { type: "string", enum: ["goto", "click", "fill", "press", "read"] }, selector: { type: "string" }, value: { type: "string" } }, required: ["action"] } } }, required: ["accessId", "steps"] },
+        description: "Open a real browser, log into the site's admin with the stored credentials (you never see them) and run steps: goto (path on the same site), click, fill, select, check, upload (a picture from assets/), press, read (extracts text), fields (lists the form fields with their selectors, plus buttons and links). Every call starts a new session. Returns the page text and a screenshot. Needs approval. CAPTCHA/2FA cannot be bypassed.",
+        input_schema: { type: "object", properties: { ...id, reason: { type: "string" }, steps: { type: "array", items: { type: "object", properties: { action: { type: "string", enum: ["goto", "click", "fill", "select", "check", "upload", "press", "read", "fields"] }, selector: { type: "string" }, value: { type: "string" } }, required: ["action"] } } }, required: ["accessId", "steps"] },
       });
     if (has("ftp", "sftp"))
       tools.push(
@@ -644,6 +673,34 @@ async function execTool(
       await db.lead.update({ where: { id: l.id }, data: { ...(status ? { status } : {}), ...(input.notes ? { notes: String(input.notes).slice(0, 2000) } : {}), ...(input.email ? { email: String(input.email).toLowerCase() } : {}) } });
       return "Lead updated";
     }
+    if (name.startsWith("affiliate_") || name === "amazon_search") {
+      if (!isAffiliate(agent)) return "Error: only the affiliate team uses this";
+      if (name === "affiliate_list") return await affiliateList(ctx.projectId);
+      const secrets = await getSecrets(ctx.projectId);
+      if (name === "amazon_search") {
+        if (!secrets.serpKey) return "Error: no SerpApi key (Settings → Connections)";
+        if (ctx.lookups >= MAX_PRICE_LOOKUPS) return "Error: the search limit for this run is reached; work with what you have";
+        ctx.lookups++;
+        const query = String(input.query ?? "").slice(0, 120);
+        await emit(ctx.runId, agent.id, "TOOL", `Searched Amazon: ${query}`);
+        return await amazonSearch(ctx.projectId, secrets.serpKey, query);
+      }
+      const entry = (secrets.access ?? []).find((a) => a.id === String(input.accessId) && (a.type === "login" || a.type === "wordpress") && canUseAccess(ctx, agent, a.teamId));
+      if (!entry) return "Error: unknown accessId for a shop login (use list_access)";
+      if (name === "affiliate_verify") {
+        const out = await verify(ctx.projectId, entry, String(input.key ?? ""), String(input.url ?? ""));
+        await emit(ctx.runId, agent.id, "TOOL", `Checked affiliate page: ${out.slice(0, 160)}`);
+        return out;
+      }
+      if (name === "affiliate_publish" && ctx.browserEnabled) {
+        const base = safePath(ctx.projectId, ".").base;
+        const request = readInput(input);
+        const r = await publish(ctx.projectId, entry, request, { shots: path.join(base, ".qa"), files: base }, (details) => gate(ctx, agent, `Publish on ${entry.label}`, details));
+        if (r.shot) await emit(ctx.runId, agent.id, "SHOT", JSON.stringify({ page: r.page, file: r.shot, errors: [] }));
+        await emit(ctx.runId, agent.id, "TOOL", `Affiliate publish "${request.title}": ${r.report.split("\n")[0].slice(0, 200)}`);
+        return redact(r.report, [entry]);
+      }
+    }
     if ((name === "list_access" || name === "wp_request" || name === "site_login" || name === "gsc_query" || name.startsWith("server_")) && ctx.integ.access.length) {
       const entries = ((await getSecrets(ctx.projectId)).access ?? []).filter((a) => canUseAccess(ctx, agent, a.teamId));
       try {
@@ -654,6 +711,7 @@ async function execTool(
         if (name === "wp_request") {
           const method = String(input.method ?? "GET").toUpperCase();
           const p = String(input.path ?? "");
+          if (method !== "GET" && isAffiliate(agent)) return "Not done: the affiliate team changes the shop only through affiliate_publish.";
           if (method !== "GET") {
             const g = await gate(ctx, agent, `Change live website (${e.label})`, `${method} ${p}\n${JSON.stringify(input.body ?? {}).slice(0, 800)}\n${String(input.reason ?? "")}`);
             if (!g.ok) return `Not done: ${g.note}`;
@@ -663,10 +721,15 @@ async function execTool(
           return `HTTP ${r.status}\n${r.text}`;
         }
         if (name === "site_login" && ctx.browserEnabled) {
-          const steps = Array.isArray(input.steps) ? (input.steps as Parameters<typeof siteSession>[1]) : [];
-          const g = await gate(ctx, agent, `Log into ${e.label} admin`, `Steps: ${JSON.stringify(steps).slice(0, 900)}\n${String(input.reason ?? "")}`);
-          if (!g.ok) return `Not done: ${g.note}`;
-          const r = await siteSession(e, steps, path.join(base, ".qa"));
+          const steps = Array.isArray(input.steps) ? (input.steps as SiteStep[]) : [];
+          // the affiliate team may look around an opted-in shop by itself; writing goes through affiliate_publish
+          const looking = isAffiliate(agent) && steps.every((s) => ["goto", "read", "fields"].includes(s.action));
+          if (isAffiliate(agent) && !looking) return "Not done: use site_login only to look (goto, read, fields). Everything that changes the shop goes through affiliate_publish.";
+          if (!(looking && e.affiliate)) {
+            const g = await gate(ctx, agent, `Log into ${e.label} admin`, `Steps: ${JSON.stringify(steps).slice(0, 900)}\n${String(input.reason ?? "")}`);
+            if (!g.ok) return `Not done: ${g.note}`;
+          }
+          const r = await siteSession(e, steps, path.join(base, ".qa"), { guard: looking, filesRoot: base });
           await emit(ctx.runId, agent.id, "SHOT", JSON.stringify({ page: r.page, file: r.shot, errors: r.failed ? ["Login failed or needs 2FA/CAPTCHA"] : [] }));
           return r.report;
         }
@@ -681,6 +744,7 @@ async function execTool(
           try {
             if (name === "server_list") return (await ops.list(String(input.dir ?? "/"))).join("\n") || "(empty)";
             if (name === "server_read") return redact((await ops.read(String(input.path))).toString("utf8").slice(0, 30_000), entries);
+            if (name === "server_write" && isAffiliate(agent)) return "Not written: the affiliate team changes the shop only through affiliate_publish.";
             if (name === "server_write") {
               const p = String(input.path);
               const g = await gate(ctx, agent, `Overwrite file on live hosting (${e.label})`, `${p} (${String(input.content ?? "").length} chars)\n${String(input.reason ?? "")}\n--- new content (start) ---\n${String(input.content ?? "").slice(0, 600)}`);
@@ -982,6 +1046,11 @@ async function runAgent(ctx: RunCtx, agent: Agent, task: string, depth: number):
         (ctx.integ.serp ? "Amazon/Walmart prices come from market_prices. " : "No price data API is connected: Amazon and Walmart block robots, so try search_web, never invent a price, mark everything unverified and tell the Chairman to add a SerpApi key in Settings → Connections. ") +
         (ctx.integ.cj ? "CJdropshipping costs come from supplier_prices. " : "No supplier API is connected: use search_web for supplier prices (AliExpress, Alibaba, CJdropshipping) and mark them unverified. ") +
         "Alibaba prices are usually bulk prices with a minimum order: state the minimum order and never treat them as single-unit dropshipping cost. Compare the same product and pack size. Reject products that lose money or have a thin margin after ads.\n"
+      : "") +
+    (isAffiliate(agent)
+      ? "AMAZON AFFILIATE WORK (Amazon.com): pick products only with amazon_search; take facts from the maker's own pages or other sources you actually opened (search_web, open_url), never invent specs. Write original, useful text for a buyer. NEVER write a price, discount, star rating, review count, 'best seller', or that anyone tested or used the product, and never add Amazon pictures or your own Amazon links. " +
+        `The system adds "${DISCLOSURE}" and the tagged link itself. ` +
+        "To publish: list_access and obey that entry's instructions exactly; look at the admin form with site_login (goto, fields); then affiliate_publish; then affiliate_verify with the public page address. affiliate_publish handles permission itself: do not call request_approval for it. If the form REQUIRES a price or a picture and the instructions give no honest way to leave it out, do not fill in a made-up one: add a human_task and stop. "
       : "") +
     "When a lead wants a meeting or call, or to settle scope, call meeting_request; the Chairman holds the meeting. " +
     "PRICES: never write a price, rate, range or discount to a client, even if the company profile or the task lists prices (those are internal). When a client asks what it costs, check their website, call price_request with your analysis, and reply once without any figure. Only a task starting with PRICE APPROVED lets you send the figures given there.\n" +

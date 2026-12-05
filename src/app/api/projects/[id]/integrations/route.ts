@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeShop } from "@/lib/shopify";
+import { TAG_FORMAT } from "@/lib/affiliate";
 import { handle, requireProject } from "@/lib/auth";
 import { getSecrets, publicView, saveSecrets, type Secrets } from "@/lib/secrets";
 
@@ -29,6 +30,7 @@ const schema = z.object({
     })
     .nullable()
     .optional(),
+  amazonTag: z.string().trim().max(64).regex(TAG_FORMAT).nullable().optional(),
   serpKey: z.string().trim().max(300).nullable().optional(),
   cjKey: z.string().trim().max(200).nullable().optional(),
   pagespeedKey: z.string().trim().max(200).nullable().optional(),
@@ -42,7 +44,7 @@ export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/project
   const { id } = await ctx.params;
   await requireProject(id, "ADMIN");
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Invalid integration settings (email needs a real sender signature with your name/address)" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: "Invalid integration settings (email needs a real sender signature with your name/address; an Amazon tag looks like mystore-20)" }, { status: 400 });
   const cur = await getSecrets(id);
   const next: Secrets = { ...cur };
   const d = parsed.data;
@@ -100,6 +102,8 @@ export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/project
     if (!/^\d{5,20}$/.test(accountId)) return Response.json({ error: "Ad account id must be digits (e.g. 1234567890)" }, { status: 400 });
     next.fbads = { accountId, maxDailyBudget: d.fbads.maxDailyBudget, allowAuto: d.fbads.allowAuto, token: d.fbads.token || cur.fbads?.token || "" };
   }
+  if (d.amazonTag === null) delete next.amazonTag;
+  else if (d.amazonTag) next.amazonTag = d.amazonTag;
   if (d.serpKey === null) delete next.serpKey;
   else if (d.serpKey) next.serpKey = d.serpKey;
   if (d.cjKey === null) delete next.cjKey;

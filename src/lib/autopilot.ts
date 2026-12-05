@@ -4,6 +4,7 @@ import { getAi, keyFor, PROVIDERS, defaultModelOf } from "./aikeys";
 import { expandTeam } from "./library";
 import { addAgents } from "./teamBuilder";
 import { getCompany, type Company } from "./company";
+import { DEFAULT_PER_DAY } from "./affiliate";
 import { DELIVERY_JOB, everyFor, firstStart, HUNT_JOB, offsetFor, REPLY_JOB } from "./dayPlan";
 
 /** Ready-made "always on" packs: a team plus a set of recurring jobs. */
@@ -11,6 +12,7 @@ export interface PackInput {
   niche: string;
   location: string;
   offer: string;
+  perDay?: number; // affiliate pack: new product pages a day
 }
 
 interface Job {
@@ -27,7 +29,7 @@ export interface Pack {
   // each entry: if nobody in the project matches the role, that built-in team is added under the CEO
   teams: { teamId: string; needsRole: RegExp }[];
   fields: { niche: string; location: string; offer: string };
-  needs: ("smtp" | "imap" | "shopify" | "serp" | "cj")[];
+  needs: ("smtp" | "imap" | "shopify" | "serp" | "cj" | "tag" | "shop")[];
   jobs: Job[];
 }
 
@@ -96,6 +98,20 @@ export const PACKS: Pack[] = [
     ],
   },
   {
+    id: "amazon-affiliate",
+    name: "Amazon affiliate",
+    description: "Picks Amazon.com products, writes SEO pages and publishes them on your own shop with your affiliate tag. No prices, ratings or made-up reviews.",
+    teams: [{ teamId: "amazon-affiliate", needsRole: /affiliate head/i }],
+    fields: { niche: "Category or niche (e.g. home office gear)", location: "Amazon.com (United States)", offer: "Rules: what to prefer, what to avoid" },
+    needs: ["serp", "tag", "shop"],
+    jobs: [
+      { name: "Autopilot: affiliate products", every: 1440, startAfter: 0, goal: (i) => `AFFILIATE PRODUCTS cycle on our own shop. Niche: ${i.niche}. Buyers: ${i.location}. Rules: ${i.offer}. Publish up to ${i.perDay ?? DEFAULT_PER_DAY} NEW products today. Affiliate Head: check affiliate_list, have the Product Researcher pick products, the SEO Planner choose the search phrase, the Copywriter write, and the Site Publisher publish and verify one at a time. ${only("Amazon Affiliate team")}` },
+      { name: "Autopilot: affiliate buying guide", every: 4320, startAfter: 150, goal: (i) => `AFFILIATE BUYING GUIDE cycle. Niche: ${i.niche}. Buyers: ${i.location}. Rules: ${i.offer}. Write and publish ONE buying-guide article that compares 3 to 5 products (prefer ones already on our shop, see affiliate_list) and answers a real search question. Publish it as kind "article" only if the website access instructions say where articles go; otherwise add a human_task asking for that and finish. ${only("Amazon Affiliate team")}` },
+      { name: "Autopilot: affiliate page check", every: 10080, startAfter: 300, goal: () => `AFFILIATE PAGE CHECK. The SEO Planner takes the published pages from affiliate_list, opens up to 15 with open_url and check_website, re-runs affiliate_verify on them, and saves reports/affiliate-seo.md with missing titles or descriptions, broken pages and what to improve. Things only a person can change go to human_task. Publish nothing. ${only("Amazon Affiliate team")}` },
+      { name: "Autopilot: affiliate weekly report", every: 10080, startAfter: 1440, goal: () => `Weekly AFFILIATE REPORT. The Affiliate Head alone uses affiliate_list and writes reports/affiliate-weekly.md: pages published and verified, failures and why, what the Chairman must do. Never invent traffic or earnings. Publish nothing.` },
+    ],
+  },
+  {
     id: "dropshipping",
     name: "Shopify store operations",
     description: "Daily order and support check, product research, SEO content and backlink outreach for your store.",
@@ -135,10 +151,11 @@ export const PACKS: Pack[] = [
   },
 ];
 
-const NEED_LABEL = { smtp: "Email sending (SMTP)", imap: "Inbox reading (IMAP)", shopify: "Shopify store", serp: "Amazon/Walmart prices (SerpApi)", cj: "Supplier prices (CJdropshipping)" } as const;
+const NEED_LABEL = { smtp: "Email sending (SMTP)", imap: "Inbox reading (IMAP)", shopify: "Shopify store", serp: "Amazon search (SerpApi)", cj: "Supplier prices (CJdropshipping)", tag: "Amazon associate tag", shop: "Shop admin login with affiliate publishing ticked (Website access)" } as const;
 
 // what the Chairman already wrote in the company profile, for the three autopilot boxes
 function prefill(packId: string, c: Company) {
+  if (packId === "amazon-affiliate") return { niche: "", location: "United States", offer: "" };
   const cut = (v: string, n: number) => v.replace(/\s+/g, " ").trim().slice(0, n);
   if (packId === "full-company" || packId === "client-hunting") return { niche: cut(c.clients, 300), location: cut(c.location, 200), offer: cut([c.services, c.website].filter(Boolean).join(" | "), 600) };
   if (packId === "seo-content" || packId === "web-dev") return { niche: cut(c.about, 300), location: cut(c.location, 200), offer: cut(c.website, 600) };
@@ -172,11 +189,15 @@ export async function retime(projectId: string, startAt: string) {
 export async function readiness(projectId: string) {
   const company = await getCompany(projectId);
   const [s, ai, agents] = await Promise.all([getSecrets(projectId), getAi(projectId), db.agent.findMany({ where: { projectId }, select: { role: true, name: true } })]);
-  const have = { smtp: !!s.email?.smtp?.pass, imap: !!s.email?.imap, shopify: !!s.shopify, serp: !!s.serpKey, cj: !!s.cjKey };
+  const have = { smtp: !!s.email?.smtp?.pass, imap: !!s.email?.imap, shopify: !!s.shopify, serp: !!s.serpKey, cj: !!s.cjKey, tag: !!s.amazonTag, shop: !!s.access?.some((a) => a.affiliate) };
   const schedules = await db.schedule.findMany({ where: { projectId, name: { startsWith: "Autopilot: " } } });
   return {
     flowOn: !s.flowOff,
     targets: s.targets ?? [],
+    affiliate: {
+      perDay: s.affiliatePerDay ?? DEFAULT_PER_DAY,
+      items: await db.affiliateItem.findMany({ where: { projectId, status: { not: "FOUND" } }, orderBy: { updatedAt: "desc" }, take: 30, select: { id: true, kind: true, key: true, title: true, status: true, url: true, note: true } }),
+    },
     aiKey: PROVIDERS.some((p) => !!keyFor(ai, p)),
     packs: PACKS.map((p) => ({
       id: p.id,
@@ -229,6 +250,8 @@ export async function startPack(projectId: string, packId: string, input: PackIn
       data: { projectId, name: j.name, goal: j.goal(input), intervalMinutes: everyFor(j, opts.saver), dailyTokenCap: opts.tokenCap, nextRunAt: new Date(next) },
     });
   }
+  // publishing needs the team's browser
+  if (packId === "amazon-affiliate") await db.project.update({ where: { id: projectId }, data: { browserEnabled: true } });
   if (opts.autoSend) await db.project.update({ where: { id: projectId }, data: { autoMode: true } });
   return { jobs: pack.jobs.length, addedAgents: added };
 }

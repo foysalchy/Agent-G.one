@@ -16,6 +16,7 @@ export interface AccessEntry {
   siteUrl?: string; // gsc: property, e.g. sc-domain:example.com
   rootDir?: string; // ftp/sftp: folder agents are confined to
   notes: string; // what the team may/may not touch
+  affiliate?: boolean; // login/wordpress: the affiliate team may publish checked pages here without asking
   teamId?: string; // agent id of the team head allowed to use it (with everyone under them). Empty = whole project
 }
 
@@ -37,6 +38,8 @@ export interface Secrets {
     smtp: { host: string; port: number; user: string; pass: string };
     imap?: { host: string; port: number; user: string; pass: string };
   };
+  amazonTag?: string; // Amazon Associates tracking id, e.g. mystore-20
+  affiliatePerDay?: number; // new affiliate product pages in 24 hours
   serpKey?: string; // SerpApi: Amazon / Walmart / Google Shopping prices
   cjKey?: string; // CJdropshipping: real supplier prices
   pagespeedKey?: string; // Google PageSpeed Insights: real speed and SEO scores
@@ -107,7 +110,8 @@ export function publicView(s: Secrets) {
           hasImap: !!s.email.imap,
         }
       : null,
-    access: (s.access ?? []).map((a) => ({ id: a.id, label: a.label, type: a.type, url: a.url, username: a.username, port: a.port ?? null, loginUrl: a.loginUrl ?? "", siteUrl: a.siteUrl ?? "", rootDir: a.rootDir ?? "", teamId: a.teamId ?? "", notes: a.notes, hasSecret: !!a.secret })),
+    access: (s.access ?? []).map((a) => ({ affiliate: !!a.affiliate, id: a.id, label: a.label, type: a.type, url: a.url, username: a.username, port: a.port ?? null, loginUrl: a.loginUrl ?? "", siteUrl: a.siteUrl ?? "", rootDir: a.rootDir ?? "", teamId: a.teamId ?? "", notes: a.notes, hasSecret: !!a.secret })),
+    amazonTag: s.amazonTag ?? "",
     hasSerpKey: !!s.serpKey,
     hasCjKey: !!s.cjKey,
     hasPagespeedKey: !!s.pagespeedKey,

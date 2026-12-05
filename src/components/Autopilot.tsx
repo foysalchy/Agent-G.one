@@ -18,11 +18,12 @@ type Pack = {
   startAt: string | null;
   active: number;
 };
-type Info = { flowOn?: boolean; targets?: Target[]; aiKey: boolean; packs: Pack[] };
+type Item = { id: string; kind: string; key: string; title: string; status: string; url: string; note: string };
+type Info = { flowOn?: boolean; targets?: Target[]; affiliate?: { perDay: number; items: Item[] }; aiKey: boolean; packs: Pack[] };
 
 const input = "w-full rounded-lg border border-line px-3.5 py-2.5 text-sm";
-const ICON: Record<string, string> = { "full-company": "🏢", "client-hunting": "🎯", dropshipping: "🛍️", "seo-content": "🔎", "web-dev": "💻" };
-const ORDER = ["full-company", "seo-content", "web-dev", "client-hunting"];
+const ICON: Record<string, string> = { "full-company": "🏢", "client-hunting": "🎯", dropshipping: "🛍️", "amazon-affiliate": "📦", "seo-content": "🔎", "web-dev": "💻" };
+const ORDER = ["full-company", "seo-content", "web-dev", "client-hunting", "amazon-affiliate"];
 const rank = (id: string) => (ORDER.indexOf(id) + 1 || 99);
 
 export default function Autopilot({ projectId, canManage, onChanged, onConnect, initial = "" }: { projectId: string; canManage: boolean; onChanged: () => void; onConnect: () => void; initial?: string }) {
@@ -71,7 +72,7 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
     const v = (k: string) => (f.elements.namedItem(k) as HTMLInputElement | null)?.value ?? "";
     const on = (k: string) => (f.elements.namedItem(k) as HTMLInputElement | null)?.checked ?? false;
     void send(
-      { action: "start", pack: pack.id, niche: v("niche"), location: v("location"), targets: sales(pack) ? targets : undefined, offer: v("offer"), saver, tokenCap: Number(v("cap")) || 0, autoSend: on("autoSend"), startAt: startAt(pack) },
+      { action: "start", perDay: pack.id === "amazon-affiliate" ? Number(v("perDay")) || 3 : undefined, pack: pack.id, niche: v("niche"), location: v("location"), targets: sales(pack) ? targets : undefined, offer: v("offer"), saver: pack.id === "amazon-affiliate" ? false : saver, tokenCap: Number(v("cap")) || 0, autoSend: on("autoSend"), startAt: startAt(pack) },
       (r) => `Autopilot is on: ${r.jobs} jobs${r.addedAgents ? `, ${r.addedAgents} people added to the team` : ""}. The first one starts at ${timeFor(pack)}.`,
     );
   }
@@ -122,7 +123,7 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
             {pack.jobs.map((j) => (
               <li key={j.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span>{j.name.replace("Autopilot: ", "")}</span>
-                <span className="text-xs text-zinc-500">{whenText(j, pack.jobs, saver, info.flowOn !== false)}</span>
+                <span className="text-xs text-zinc-500">{whenText(j, pack.jobs, pack.id === "amazon-affiliate" ? false : saver, info.flowOn !== false)}</span>
               </li>
             ))}
           </ul>
@@ -145,10 +146,20 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
                 <input name="location" required defaultValue={pack.prefill.location} placeholder={pack.fields.location} aria-label={pack.fields.location} className={input} />
               )}
               <input name="offer" required defaultValue={pack.prefill.offer} placeholder={pack.fields.offer} aria-label={pack.fields.offer} className={input} />
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" checked={saver} onChange={(e) => setSaver(e.target.checked)} className="mt-1" />
-                <span>Saver: the extra jobs run less often (recommended to start; each run costs AI credit).</span>
-              </label>
+              {pack.id === "amazon-affiliate" ? (
+                <>
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    New product pages a day
+                    <input name="perDay" type="number" min={1} max={10} defaultValue={info.affiliate?.perDay ?? 3} className="w-20 rounded-lg border border-line px-3 py-1.5 text-sm" />
+                  </label>
+                  <p className="text-xs text-amber-600">Pages go live on your shop without anyone reading them first. Look through a few every week: wrong or thin pages can hurt your Amazon Associates account and Google ranking. Turning this on also switches on the team&apos;s browser access.</p>
+                </>
+              ) : (
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" checked={saver} onChange={(e) => setSaver(e.target.checked)} className="mt-1" />
+                  <span>Saver: the extra jobs run less often (recommended to start; each run costs AI credit).</span>
+                </label>
+              )}
               <label className="flex flex-wrap items-center gap-2 text-sm">
                 Token limit per 24h (0 = no limit)
                 <input name="cap" type="number" min={0} step={100000} defaultValue={0} className="w-36 rounded-lg border border-line px-3 py-1.5 text-sm" />
@@ -167,6 +178,20 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
             </form>
           ) : (
             <p className="text-sm text-zinc-500">Only the owner or an admin can switch autopilot on.</p>
+          )}
+          {pack.id === "amazon-affiliate" && !!info.affiliate?.items.length && (
+            <div className="mt-4">
+              <h3 className="mb-1 text-sm">Affiliate pages</h3>
+              <ul className="space-y-1.5 text-sm">
+                {info.affiliate.items.map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center gap-x-2">
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${i.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-800" : i.status === "FAILED" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{i.status === "PUBLISHED" ? "Live" : i.status === "FAILED" ? "Problem" : "Not checked yet"}</span>
+                    {i.url ? <a href={i.url} target="_blank" rel="noreferrer" className="underline">{i.title}</a> : <span>{i.title}</span>}
+                    <span className="text-xs text-zinc-500">{i.kind === "ARTICLE" ? "article" : i.key}{i.note ? ` · ${i.note}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       )}

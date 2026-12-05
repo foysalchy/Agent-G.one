@@ -4,7 +4,7 @@
 const SERP = () => process.env.SERPAPI_BASE || "https://serpapi.com/search.json";
 const CJ = () => process.env.CJ_API_BASE || "https://developers.cjdropshipping.com/api2.0/v1";
 
-export type Offer = { title: string; price: number; rating?: number; reviews?: number; sold?: string; seller?: string; url: string };
+export type Offer = { title: string; price: number; rating?: number; reviews?: number; sold?: string; seller?: string; url: string; asin?: string };
 export type Market = "amazon" | "walmart" | "google_shopping";
 export const MARKETS: Market[] = ["amazon", "walmart", "google_shopping"];
 
@@ -39,6 +39,7 @@ export async function marketSearch(key: string, market: Market, query: string): 
       rating: num(r.rating),
       reviews: num(r.reviews),
       sold: str(r.bought_last_month) || undefined,
+      asin: /^[A-Z0-9]{10}$/.test(str(r.asin)) ? str(r.asin) : undefined,
       seller: str(r.seller_name) || str(r.source) || undefined,
       url: str(r.link_clean) || str(r.link) || str(r.product_page_url) || str(r.product_link),
     });

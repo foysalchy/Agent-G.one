@@ -9,6 +9,7 @@ type View = {
   email: { fromName: string; fromEmail: string; signature: string; dailyCap: number; officeStart: number; officeEnd: number; timezone: string; smtpHost: string; smtpPort: number; smtpUser: string; hasSmtpPass: boolean; imapHost: string; imapPort: number; hasImap: boolean } | null;
   hasSerpKey: boolean;
   hasPagespeedKey: boolean;
+  amazonTag: string;
   hasCjKey: boolean;
   google: { clientId: string; hasSecret: boolean; connected: boolean; email: string; services: string[]; granted: string[]; allowAutoSend: boolean } | null;
   shopify: { shop: string; clientId: string; hasToken: boolean; hasSecret: boolean; allowAuto: boolean } | null;
@@ -276,6 +277,22 @@ export default function Integrations({ projectId }: { projectId: string }) {
                 {saved && <button type="button" onClick={() => save({ [field]: null }, label + " removed")} className="rounded-md border border-red-400 px-3 py-2 text-sm text-red-600">Remove</button>}
               </form>
             ))}
+          </div>
+
+          <div>
+            <h3 className="mb-1 text-sm font-medium">Amazon affiliate {v.amazonTag && <span className="text-emerald-600">● tag {v.amazonTag}</span>}</h3>
+            <p className="mb-2 text-xs text-zinc-500">Your Amazon Associates tracking id for amazon.com. The affiliate team adds it to every product link. Also needed: the SerpApi key above, and your shop&apos;s admin login in Website access with affiliate publishing ticked.</p>
+            <form
+              className="mb-2 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void save({ amazonTag: val(e.currentTarget, "amazonTag") }, "Amazon tag");
+              }}
+            >
+              <input key={v.amazonTag} name="amazonTag" required defaultValue={v.amazonTag} placeholder="Associate tag, e.g. mystore-20" aria-label="Amazon associate tag" pattern="[A-Za-z0-9][A-Za-z0-9\-]*-[0-9]{2}" className={input} />
+              <button className={btn}>Save</button>
+              {v.amazonTag && <button type="button" onClick={() => save({ amazonTag: null }, "Amazon tag removed")} className="rounded-md border border-red-400 px-3 py-2 text-sm text-red-600">Remove</button>}
+            </form>
           </div>
 
         </div>
