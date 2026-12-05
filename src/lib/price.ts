@@ -47,9 +47,11 @@ export async function answerPrice(projectId: string, taskId: string, answer: str
   const lead = task.leadId ? await db.lead.findFirst({ where: { id: task.leadId, projectId } }) : null;
   if (!lead) return null;
   await db.humanTask.update({ where: { id: task.id }, data: { answer, status: "DONE", doneAt: new Date() } });
+  // whoever the team picks may send the quote: an old owner (e.g. the inbox reader) must not hold it back
+  await db.lead.update({ where: { id: lead.id }, data: { ownerAgent: "" } });
   const brief =
     `PRICE APPROVED by the Chairman for ${lead.name} (leadId ${lead.id}, ${lead.email}). ` +
-    (lead.ownerAgent ? `The lead is owned by ${lead.ownerAgent}: only they write the mail. ` : "One person on the sales team writes the mail. ") +
+    "One person on the sales team writes the mail. " +
     `Read get_thread for this lead, then send exactly ONE reply with send_email that answers their question with the price and scope below. Use only these figures: no other price, discount or promise. Write to nobody else.\n\nWhat the team had noted:\n${task.details.slice(0, 1500)}\n\nThe Chairman's price and notes:\n${answer}`;
   return startOrQueue(projectId, `price ${task.id}`, `PRICE APPROVED: send the quote to ${lead.name}`, brief, true);
 }

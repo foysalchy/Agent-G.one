@@ -11,7 +11,7 @@ const LABEL: Company = {
   services: "Services and prices (prices are internal: never write them to a client)",
   brand: "Brand (tone, colours, style)",
   clients: "Ideal clients",
-  location: "City / country",
+  location: "Our own office address (not where clients are searched)",
   meetings: "Meeting times or booking link",
   promise: "Promise to clients (may be stated in client mail exactly as written, never widened)",
 };

@@ -5,19 +5,24 @@ import { retime } from "@/lib/autopilot";
 import { getSecrets, saveSecrets } from "@/lib/secrets";
 import { HUNT_JOB, MAIL_JOB, waitingLeads } from "@/lib/flow";
 import { nextStep } from "@/lib/nonstop";
+import { targetsSchema } from "@/lib/targetSchema";
 import { inboxCheck } from "@/lib/outreach";
 
 async function view(projectId: string) {
-  const [s, project, jobs, waiting, queued] = await Promise.all([
+  const [s, project, jobs, waiting, queued, all] = await Promise.all([
     getSecrets(projectId),
     db.project.findUniqueOrThrow({ where: { id: projectId }, select: { autoMode: true } }),
     db.schedule.findMany({ where: { projectId, enabled: true } }),
     waitingLeads(projectId),
     db.schedule.findFirst({ where: { projectId, enabled: true, name: "Once: auto handoff" } }),
+    db.schedule.findMany({ where: { projectId }, select: { name: true } }),
   ]);
   return {
     on: !s.flowOff,
     autoMode: project.autoMode,
+    // sales jobs exist, switched on or not
+    sales: all.some((j) => HUNT_JOB.test(j.name) || MAIL_JOB.test(j.name)),
+    targets: s.targets ?? [],
     hunt: jobs.some((j) => HUNT_JOB.test(j.name)),
     mail: jobs.some((j) => MAIL_JOB.test(j.name)),
     replies: jobs.some((j) => /inbox|answer replies/i.test(j.name)),
@@ -43,9 +48,10 @@ export const GET = handle(async (_req: Request, ctx: RouteContext<"/api/projects
 export const PATCH = handle(async (req: Request, ctx: RouteContext<"/api/projects/[id]/flow">) => {
   const { id } = await ctx.params;
   await requireProject(id, "ADMIN");
-  const p = z.object({ on: z.boolean().optional(), officeOnly: z.boolean().optional(), nonStop: z.boolean().optional(), startAt: z.iso.datetime().optional() }).safeParse(await req.json().catch(() => null));
+  const p = z.object({ on: z.boolean().optional(), targets: targetsSchema.optional(), officeOnly: z.boolean().optional(), nonStop: z.boolean().optional(), startAt: z.iso.datetime().optional() }).safeParse(await req.json().catch(() => null));
   if (!p.success) return Response.json({ error: "Invalid setting" }, { status: 400 });
-  const { on, officeOnly, nonStop, startAt } = p.data;
+  const { on, targets, officeOnly, nonStop, startAt } = p.data;
+  if (targets) await saveSecrets(id, { ...(await getSecrets(id)), targets });
   // giving a daily time ends the 24/7 mode
   if (nonStop !== undefined || startAt) await saveSecrets(id, { ...(await getSecrets(id)), nonStop: startAt ? false : nonStop });
   if (officeOnly !== undefined) await saveSecrets(id, { ...(await getSecrets(id)), officeOnly });

@@ -18,6 +18,7 @@ import { afterClientRun, saveHumanTask } from "./humanTasks";
 import { requestMeeting } from "./meetingRequest";
 import { requestPrice } from "./price";
 import { pageSpeed } from "./pagespeed";
+import { outsideTarget, targetPrompt } from "./targets";
 import { mapsSearch } from "./mapsScrape";
 import { companyPrompt } from "./company";
 import { renderDesign, renderVideo, saveOutputImage, videoFrames } from "./creative";
@@ -191,7 +192,7 @@ function toolsFor(ctx: RunCtx, agent: Agent, children: Agent[]): Anthropic.Tool[
         type: "object",
         properties: {
           name: { type: "string" }, source: { type: "string" }, website: { type: "string" }, email: { type: "string" }, phone: { type: "string" },
-          address: { type: "string" }, rating: { type: "number" }, reviews: { type: "number" }, opportunity: { type: "string" }, notes: { type: "string" }, contactName: { type: "string", description: "Decision maker name" }, contactTitle: { type: "string" },
+          country: { type: "string", description: "country the business is in" }, city: { type: "string" }, address: { type: "string" }, rating: { type: "number" }, reviews: { type: "number" }, opportunity: { type: "string" }, notes: { type: "string" }, contactName: { type: "string", description: "Decision maker name" }, contactTitle: { type: "string" },
         },
         required: ["name"],
       },
@@ -613,6 +614,10 @@ async function execTool(
       const website = str(input.website);
       const existing = await db.lead.findFirst({ where: { projectId: ctx.projectId, OR: [{ name: str(input.name) }, ...(email ? [{ email }] : []), ...(website ? [{ website }] : [])] } });
       const data = { name: str(input.name), source: str(input.source), website, email, phone: str(input.phone), address: str(input.address), rating: num(input.rating), reviews: num(input.reviews), opportunity: str(input.opportunity), notes: str(input.notes), contactName: str(input.contactName), contactTitle: str(input.contactTitle) };
+      if (!existing && data.opportunity !== "backlink") {
+        const why = outsideTarget((await getSecrets(ctx.projectId)).targets, data, { country: str(input.country), city: str(input.city) });
+        if (why) return `Not saved: ${why}.`;
+      }
       const lead = existing
         ? await db.lead.update({ where: { id: existing.id }, data: Object.fromEntries(Object.entries(data).filter(([k, v]) => v !== "" && v !== null && !(k === "source" && existing.source === "manual list") && !(k === "email" && existing.source === "manual list" && existing.email))) })
         : await db.lead.create({ data: { ...data, projectId: ctx.projectId } });
@@ -1081,7 +1086,7 @@ export async function startRun(projectId: string, goal: string, brief?: string, 
   const missing = await missingKeys(projectId, agents);
   if (missing.length) throw new Error(`${missing.join("; ")}. Add the key in AI models (project sidebar → Setup), or switch those agents to a provider you have a key for.`);
 
-  const company = await companyPrompt(projectId);
+  const company = (await companyPrompt(projectId)) + targetPrompt((await getSecrets(projectId)).targets);
   const run = await db.run.create({ data: { projectId, goal, source } });
   const ctx: RunCtx = {
     company,

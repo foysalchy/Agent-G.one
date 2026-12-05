@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import type { Target } from "@/lib/targets";
+import TargetPicker from "./TargetPicker";
 
-type Flow = { on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; inbox: boolean; inboxCheck: { at: string; error: string } | null; officeOnly: boolean; nonStop: boolean; now: string; hours: string; waiting: number; queuedAt: string | null; startAt: string | null };
+type Flow = { sales: boolean; targets: Target[]; on: boolean; autoMode: boolean; hunt: boolean; mail: boolean; replies: boolean; email: boolean; inbox: boolean; inboxCheck: { at: string; error: string } | null; officeOnly: boolean; nonStop: boolean; now: string; hours: string; waiting: number; queuedAt: string | null; startAt: string | null };
 
 /** Shows the hand-over chain of the sales work and switches it on or off. */
 export default function FlowCard({ projectId, canManage, version }: { projectId: string; canManage: boolean; version: number }) {
@@ -11,6 +13,7 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
   const [error, setError] = useState("");
   const [time, setTime] = useState(""); // only what the Chairman typed
   const [saved, setSaved] = useState(false);
+  const [places, setPlaces] = useState<Target[] | null>(null); // unsaved changes
   const load = useCallback(() => api<Flow>(`/api/projects/${projectId}/flow`).then(setF).catch(() => {}), [projectId]);
   useEffect(() => {
     void load();
@@ -18,14 +21,15 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
     return () => clearInterval(t);
   }, [load, version]);
   // only for projects that do sales work
-  if (!f || (!f.hunt && !f.mail)) return null;
+  if (!f || !f.sales) return null;
 
   const current = f.startAt ? new Date(f.startAt).toTimeString().slice(0, 5) : "";
-  const save = (body: { on?: boolean; officeOnly?: boolean; nonStop?: boolean; startAt?: string }) =>
+  const save = (body: { targets?: Target[]; on?: boolean; officeOnly?: boolean; nonStop?: boolean; startAt?: string }) =>
     api<Flow>(`/api/projects/${projectId}/flow`, "PATCH", body)
       .then((x) => {
         setF(x);
         setError("");
+        if (body.targets) setPlaces(null);
         if (body.startAt) {
           setTime("");
           setSaved(true);
@@ -72,6 +76,12 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
           </li>
         ))}
       </ol>
+      <div className="mt-3">
+        <TargetPicker value={places ?? f.targets} onChange={setPlaces} disabled={!canManage} />
+        {places && (
+          <button type="button" onClick={() => void save({ targets: places })} className="mt-2 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">Save countries</button>
+        )}
+      </div>
       {f.hunt && canManage && (
         <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <input type="checkbox" checked={f.nonStop} onChange={(e) => void save({ nonStop: e.target.checked })} />
@@ -103,6 +113,7 @@ export default function FlowCard({ projectId, canManage, version }: { projectId:
           ) : (
             <p className="text-zinc-500">Inbox last checked for client mail at {new Date(f.inboxCheck.at).toLocaleTimeString()}.</p>
           ))}
+        {!f.replies && <p className="font-medium text-red-500">The replies job is off: client mail is not read or answered. Switch the jobs on below.</p>}
         {!f.mail && <p className="text-amber-600">The proposals job is off, so nothing is mailed. Switch it on below.</p>}
         {!f.email && <p className="text-amber-600">Email sending is not set up (Settings → Connections).</p>}
         {!f.autoMode && <p className="text-amber-600">Auto mode is off: each email waits for your approval, and is not sent if you do not answer within 2 hours. For a fully hands-free flow, switch Auto mode on.</p>}

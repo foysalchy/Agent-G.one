@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { whenText } from "@/lib/dayPlan";
+import type { Target } from "@/lib/targets";
+import TargetPicker from "./TargetPicker";
 
 type Pack = {
   id: string;
@@ -16,7 +18,7 @@ type Pack = {
   startAt: string | null;
   active: number;
 };
-type Info = { flowOn?: boolean; aiKey: boolean; packs: Pack[] };
+type Info = { flowOn?: boolean; targets?: Target[]; aiKey: boolean; packs: Pack[] };
 
 const input = "w-full rounded-lg border border-line px-3.5 py-2.5 text-sm";
 const ICON: Record<string, string> = { "full-company": "🏢", "client-hunting": "🎯", dropshipping: "🛍️", "seo-content": "🔎", "web-dev": "💻" };
@@ -27,6 +29,7 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
   const [info, setInfo] = useState<Info | null>(null);
   const [sel, setSel] = useState(initial);
   const [saver, setSaver] = useState(true);
+  const [picked, setPicked] = useState<Target[] | null>(null); // only once the Chairman changed it
   const [time, setTime] = useState(""); // only what the Chairman typed
   const [soon] = useState(() => new Date(Date.now() + 120_000).toTimeString().slice(0, 5));
   const [busy, setBusy] = useState(false);
@@ -65,13 +68,16 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
   function start(e: React.FormEvent<HTMLFormElement>, pack: Pack) {
     e.preventDefault();
     const f = e.currentTarget;
-    const v = (k: string) => (f.elements.namedItem(k) as HTMLInputElement).value;
+    const v = (k: string) => (f.elements.namedItem(k) as HTMLInputElement | null)?.value ?? "";
     const on = (k: string) => (f.elements.namedItem(k) as HTMLInputElement | null)?.checked ?? false;
     void send(
-      { action: "start", pack: pack.id, niche: v("niche"), location: v("location"), offer: v("offer"), saver, tokenCap: Number(v("cap")) || 0, autoSend: on("autoSend"), startAt: startAt(pack) },
+      { action: "start", pack: pack.id, niche: v("niche"), location: v("location"), targets: sales(pack) ? targets : undefined, offer: v("offer"), saver, tokenCap: Number(v("cap")) || 0, autoSend: on("autoSend"), startAt: startAt(pack) },
       (r) => `Autopilot is on: ${r.jobs} jobs${r.addedAgents ? `, ${r.addedAgents} people added to the team` : ""}. The first one starts at ${timeFor(pack)}.`,
     );
   }
+
+  const targets = picked ?? info?.targets ?? [];
+  const sales = (p: Pack) => p.id === "client-hunting" || p.id === "full-company";
 
   if (!info) return error ? <p className="text-sm text-red-600">{error}</p> : null;
   const pack = info.packs.find((p) => p.id === sel);
@@ -133,7 +139,11 @@ export default function Autopilot({ projectId, canManage, onChanged, onConnect, 
           {canManage ? (
             <form key={pack.id} id={`ap-${pack.id}`} onSubmit={(e) => start(e, pack)} className="space-y-3">
               <input name="niche" required defaultValue={pack.prefill.niche} placeholder={pack.fields.niche} aria-label={pack.fields.niche} className={input} />
-              <input name="location" required defaultValue={pack.prefill.location} placeholder={pack.fields.location} aria-label={pack.fields.location} className={input} />
+              {sales(pack) ? (
+                <TargetPicker value={targets} onChange={setPicked} />
+              ) : (
+                <input name="location" required defaultValue={pack.prefill.location} placeholder={pack.fields.location} aria-label={pack.fields.location} className={input} />
+              )}
               <input name="offer" required defaultValue={pack.prefill.offer} placeholder={pack.fields.offer} aria-label={pack.fields.offer} className={input} />
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={saver} onChange={(e) => setSaver(e.target.checked)} className="mt-1" />

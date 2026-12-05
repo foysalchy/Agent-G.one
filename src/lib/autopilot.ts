@@ -44,7 +44,7 @@ export const PACKS: Pack[] = [
       { teamId: "seo-content", needsRole: /seo specialist/i },
       { teamId: "marketing", needsRole: /marketing officer/i },
     ],
-    fields: { niche: "Who are your ideal clients? (e.g. clinics, restaurants)", location: "City / country", offer: "Services and prices (e.g. website $300-800, SEO $150/month)" },
+    fields: { niche: "Who are your ideal clients? (e.g. clinics, restaurants)", location: "Countries and cities", offer: "Services and prices (e.g. website $300-800, SEO $150/month)" },
     needs: ["smtp", "imap"],
     jobs: [
       { name: "Autopilot: company lead hunting", every: 360, startAfter: 0, goal: (i) => `COMPANY CYCLE - LEADS. Ideal clients: ${i.niche} in ${i.location}. Our services: ${i.offer}. CEO delegates only to the Head of Sales: the Lead Researcher and Website Auditor find up to 10 NEW prospects (no website, or a broken/outdated one verified with check_website), find contacts, save_lead and verify_email. No emails in this cycle.` },
@@ -176,6 +176,7 @@ export async function readiness(projectId: string) {
   const schedules = await db.schedule.findMany({ where: { projectId, name: { startsWith: "Autopilot: " } } });
   return {
     flowOn: !s.flowOff,
+    targets: s.targets ?? [],
     aiKey: PROVIDERS.some((p) => !!keyFor(ai, p)),
     packs: PACKS.map((p) => ({
       id: p.id,

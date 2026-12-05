@@ -1,3 +1,4 @@
+import { outsideTarget } from "./targets";
 import { db } from "./db";
 import { getSecrets, type Secrets } from "./secrets";
 import { cleanEmail, findContacts, verifyEmail } from "./prospect";
@@ -68,7 +69,12 @@ export async function checkLead(leadId: string) {
 
 /** Leads that could be written to right now and never were. */
 export async function waitingLeads(projectId: string) {
-  return db.lead.findMany({ where: { projectId, status: "NEW", emailStatus: { in: SENDABLE }, opportunity: { not: "backlink" }, emails: { none: { direction: "OUT" } } }, orderBy: { createdAt: "desc" }, take: 50 });
+  const [leads, { targets }] = await Promise.all([
+    db.lead.findMany({ where: { projectId, status: "NEW", emailStatus: { in: SENDABLE }, opportunity: { not: "backlink" }, emails: { none: { direction: "OUT" } } }, orderBy: { createdAt: "desc" }, take: 300 }),
+    getSecrets(projectId),
+  ]);
+  // leads from places no longer wanted stay saved but are not written to
+  return leads.filter((l) => l.source === "manual list" || !outsideTarget(targets, l)).slice(0, 50);
 }
 
 function hourIn(tz: string, at: Date) {

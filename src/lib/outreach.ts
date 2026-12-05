@@ -7,6 +7,7 @@ import { getSecrets, type Secrets } from "./secrets";
 import { cleanEmail, preSendCheck } from "./prospect";
 import { unapprovedPrices } from "./price";
 import { getCompany } from "./company";
+import { outsideTarget } from "./targets";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const STOP_RE = /\b(unsubscribe|stop|remove me|do not contact|don't contact|not interested)\b/i;
@@ -99,6 +100,15 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
 
   // the only signature on a mail is the one the Chairman wrote
   body = stripSignOff(body, cfg.signature, persona);
+  if (!replied && lead.source !== "manual list" && lead.opportunity !== "backlink") {
+    const why = outsideTarget(secrets.targets, lead);
+    if (why) throw new Error(`Not sent: ${why}. Leave this lead alone.`);
+  }
+
+  // an answer belongs in the client's own thread
+  const incoming = await db.emailLog.findFirst({ where: { projectId, direction: "IN", address: to }, orderBy: { createdAt: "desc" } });
+  if (incoming) subject = subject.replace(/^\s*(re\s*:\s*)+/i, "");
+
   const senderDomain = cfg.fromEmail.split("@")[1]?.toLowerCase() ?? "";
   const prices = await unapprovedPrices(projectId, lead.id, `${subject}\n${body}`);
   if (prices.length) throw new Error(`Not sent: never write a price to a client (${prices.slice(0, 3).join(", ")}). Remove it. If the client asked what it costs, call price_request; the Chairman names the price.`);
@@ -112,7 +122,10 @@ export async function sendOutreach(projectId: string, agentName: string, to: str
     secure: cfg.smtp.port === 465,
     auth: { user: cfg.smtp.user, pass: cfg.smtp.pass },
   });
+  if (incoming) subject = `Re: ${(incoming.subject || subject).replace(/^\s*(re\s*:\s*)+/i, "")}`;
+  const thread = incoming?.messageId.startsWith("<") ? { inReplyTo: incoming.messageId, references: [incoming.messageId] } : {};
   const message = {
+    ...thread,
     messageId: `<${crypto.randomUUID()}@${senderDomain || "localhost"}>`,
     date: new Date(),
     from: `"${cfg.fromName.replace(/"/g, "")}" <${cfg.fromEmail}>`,

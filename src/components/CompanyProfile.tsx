@@ -14,7 +14,7 @@ const FIELDS: { key: keyof Company; label: string; hint: string; rows?: number }
   { key: "services", label: "Services and prices", hint: "e.g. Business website $300-800, SEO $150 a month (prices are never mailed without your approval)", rows: 4 },
   { key: "brand", label: "Brand", hint: "How to sound, colours, style, what never to say", rows: 2 },
   { key: "clients", label: "Ideal clients", hint: "e.g. clinics, restaurants, online shops" },
-  { key: "location", label: "City / country", hint: "e.g. Dhaka, Bangladesh" },
+  { key: "location", label: "Our own office address", hint: "e.g. Dhaka, Bangladesh. Countries to find clients in are chosen in Autopilot." },
   { key: "meetings", label: "Meeting times or booking link", hint: "e.g. Sun-Thu 3pm-6pm" },
   { key: "promise", label: "Promise to clients", hint: "What the team may guarantee in mail, e.g. Google PageSpeed 95+ on all four scores", rows: 3 },
 ];
